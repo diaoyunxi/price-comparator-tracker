@@ -83,10 +83,17 @@ class Database:
         self.close()
 
     def close(self):
-        """关闭数据库连接"""
-        if hasattr(self, "_connection") and self._connection:
-            self._connection.close()
-            self._connection = None
+        """关闭数据库连接（置空底层句柄，后续访问会懒重建）。
+
+        原实现用 ``hasattr(self, "_connection")`` 判断，而 ``_connection``
+        是 property，hasattr 恒为 True 且会顺带懒创建一个连接；末尾
+        ``self._connection = None`` 又因 property 没有 setter 抛
+        AttributeError。直接操作底层 ``_db_conn`` 即可。
+        """
+        conn = self._db_conn
+        if conn is not None:
+            conn.close()
+            self._db_conn = None
 
     @property
     def _connection(self) -> sqlite3.Connection:
@@ -105,7 +112,10 @@ class Database:
     @contextmanager
     def _conn(self):
         """获取数据库连接 (上下文管理, 自动提交/回滚)"""
-        conn = self._connection()
+        # _connection 是 @property，不是方法；写 self._connection() 会把返回的
+        # sqlite3.Connection 当函数调用，构造 Database 时即抛 TypeError，
+        # 所有依赖持久化的入口（main.py 模块级 db、cli.py）都会失效。
+        conn = self._connection
         try:
             yield conn
             conn.commit()
