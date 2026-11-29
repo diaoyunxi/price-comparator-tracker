@@ -60,8 +60,12 @@ class Product:
 
         无效价格 (<=0) 使用独立标记 'NA' 而非统一的 0，
         防止不同商品因价格解析失败而错误地去重。
+
+        有效价格保留到分（两位小数）。原实现用 ``int(price)`` 取整，
+        99.0 与 99.8 会落在同一档被判为重复；对比价工具而言，同平台
+        同标题但不同店铺的不同报价正是需要保留的数据。
         """
-        price_bucket = int(self.price) if self.price > 0 else "NA"
+        price_bucket = f"{self.price:.2f}" if self.price > 0 else "NA"
         return f"{self.platform}|{_norm_title(self.title)[:80]}|{price_bucket}"
 
     @property
