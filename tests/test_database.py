@@ -44,3 +44,15 @@ def test_context_manager_closes_connection(tmp_path):
     with _db(tmp_path) as db:
         assert db.count_total() == 0
     assert db._db_conn is None
+
+
+def test_get_latest_by_keyword_filters_correctly(tmp_path):
+    """确保 get_latest_by_keyword 按 keyword 筛选，不是返回全部历史。"""
+    db = Database(DBConfig(path=str(tmp_path / "history.db")))
+    db.save_products("手机", [Product(platform="jd", title="A", price=10.0, url="https://a")])
+    db.save_products("平板", [Product(platform="jd", title="B", price=20.0, url="https://b")])
+    phones = db.get_latest_by_keyword("手机")
+    assert len(phones) == 1
+    assert phones[0].title == "A"
+    assert all(p.title != "B" for p in phones)
+    db.close()
