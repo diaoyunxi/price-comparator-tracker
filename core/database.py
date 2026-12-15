@@ -83,10 +83,11 @@ class Database:
         self.close()
 
     def close(self):
-        """关闭数据库连接"""
-        if hasattr(self, "_connection") and self._connection:
-            self._connection.close()
-            self._connection = None
+        """关闭数据库连接（可重复调用；再次访问时会重新懒初始化）"""
+        with _lock:
+            conn, self._db_conn = self._db_conn, None
+        if conn is not None:
+            conn.close()
 
     @property
     def _connection(self) -> sqlite3.Connection:
@@ -105,7 +106,7 @@ class Database:
     @contextmanager
     def _conn(self):
         """获取数据库连接 (上下文管理, 自动提交/回滚)"""
-        conn = self._connection()
+        conn = self._connection  # property 返回复用的连接，不是可调用方法
         try:
             yield conn
             conn.commit()
