@@ -3,6 +3,7 @@
 _conn 曾把连接属性当方法调用，导致 Database() 在 _init_schema 就抛 TypeError，
 Web 应用、CLI 与所有历史/趋势查询完全不可用。
 """
+
 from __future__ import annotations
 
 from config import DBConfig
