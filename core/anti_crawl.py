@@ -332,18 +332,30 @@ class AntiCrawlSession:
                     solved = self._try_solve_captcha(resp.content, platform)
                     if not solved:
                         last_error = "captcha_triggered"
+                    # _looks_like_captcha 对 403/412 恒为真，反爬拒绝会在本分支
+                    # 直接 continue，下面的 403/412 分支到不了；换 UA 必须在这里做，
+                    # 否则整轮重试都用同一个 UA 指纹。
+                    headers["User-Agent"] = random_ua()
+                    if attempt < self.cfg.max_retries:
                         self._backoff(attempt)
                         continue
+                    # 重试次数已用尽，不再退避；按原状态码决定成败
+                    if resp.status_code < 400:
+                        result.success = True
+                        return result
+                    break
                 if resp.status_code < 400:
                     result.success = True
                     return result
                 if resp.status_code in (403, 412):
-                    # 反爬拒绝, 退避后重试 + 换 UA
+                    # 仅当验证码已被识别、_looks_like_captcha 未拦截时走到这里
                     headers["User-Agent"] = random_ua()
                     last_error = f"http_{resp.status_code}"
                     logger.warning("[%s] 第 %d 次请求被拒 (%d): %s", platform, attempt, resp.status_code, url)
-                    self._backoff(attempt)
-                    continue
+                    if attempt < self.cfg.max_retries:
+                        self._backoff(attempt)
+                        continue
+                    break
                 # 5xx 服务端错误, 纳入重试逻辑 (退避后重试)
                 if 500 <= resp.status_code < 600:
                     last_error = f"http_{resp.status_code}"
