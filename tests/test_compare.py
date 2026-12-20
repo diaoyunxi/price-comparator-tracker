@@ -91,6 +91,23 @@ class TestComputeRecommendations:
         assert len(recs) == 3
 
 
+    def test_partial_custom_weights(self):
+        """只覆盖部分维度不应抛 KeyError，且低价商品仍应排在前面"""
+        p1 = self._make("贵", 500.0, sales=100, rating=4.0)
+        p2 = self._make("便宜", 50.0, sales=100, rating=4.0)
+        for weights in ({"price": 1}, {"price": 0.5, "sales": 0.5}, {"sales": 1}):
+            recs = compute_recommendations([p1, p2], top_n=2, weights=weights)
+            assert len(recs) == 2
+            assert all(0 <= r.score <= 100 for r in recs)
+            assert recs[0].product.title == "便宜"
+
+    def test_unknown_weight_key_ignored(self):
+        p1 = self._make("贵", 500.0, sales=100, rating=4.0)
+        p2 = self._make("便宜", 50.0, sales=100, rating=4.0)
+        base = compute_recommendations([p1, p2], weights={"price": 1})
+        extra = compute_recommendations([p1, p2], weights={"price": 1, "bogus": 99})
+        assert [r.score for r in base] == [r.score for r in extra]
+
 # ---------------------------------------------------------------------------
 # platform_stats
 # ---------------------------------------------------------------------------
