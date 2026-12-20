@@ -66,9 +66,10 @@ USER_AGENTS: list[str] = [
 ]
 
 
-def random_ua() -> str:
-    """随机返回一个 User-Agent"""
-    return random.choice(USER_AGENTS)  # noqa: S311 — 非密码学用途，随机选择 UA 无需安全随机数
+def random_ua(exclude: set[str] | None = None) -> str:
+    """随机返回一个 User-Agent；exclude 用于避免重试复用已用过的指纹。"""
+    pool = [ua for ua in USER_AGENTS if ua not in (exclude or set())]
+    return random.choice(pool or USER_AGENTS)  # noqa: S311 — 非密码学用途，随机选择 UA 无需安全随机数
 
 
 # ---------------------------------------------------------------------------
@@ -298,6 +299,9 @@ class AntiCrawlSession:
             if cookie:
                 headers["Cookie"] = cookie
 
+        # 本次请求序列已经用过的 UA：重试时应选未使用过的，避免复用被封指纹
+        used_uas: set[str] = {str(headers.get("User-Agent", ""))}
+
         # 2. 构造代理
         proxies = None
         if self.proxy_pool and len(self.proxy_pool) > 0:
@@ -332,18 +336,37 @@ class AntiCrawlSession:
                     solved = self._try_solve_captcha(resp.content, platform)
                     if not solved:
                         last_error = "captcha_triggered"
+                    # _looks_like_captcha 对 403/412 恒为真，反爬拒绝会在本分支
+                    # 直接 continue，下面的 403/412 分支到不了；换 UA 必须在这里做，
+                    # 且不能抽到本次请求序列里已用过的指纹。
+                    ua = random_ua(used_uas)
+                    used_uas.add(ua)
+                    headers["User-Agent"] = ua
+                    if attempt < self.cfg.max_retries:
                         self._backoff(attempt)
                         continue
+                    # 重试次数已用尽，不再退避。未解决的验证码页即使是 2xx
+                    # 也不是有效抓取结果，需保留失败让降级逻辑生效。
+                    if resp.status_code < 400 and solved:
+                        result.success = True
+                        return result
+                    if solved and resp.status_code >= 400:
+                        last_error = f"http_{resp.status_code}"
+                    break
                 if resp.status_code < 400:
                     result.success = True
                     return result
                 if resp.status_code in (403, 412):
-                    # 反爬拒绝, 退避后重试 + 换 UA
-                    headers["User-Agent"] = random_ua()
+                    # 仅当验证码已被识别、_looks_like_captcha 未拦截时走到这里
+                    ua = random_ua(used_uas)
+                    used_uas.add(ua)
+                    headers["User-Agent"] = ua
                     last_error = f"http_{resp.status_code}"
                     logger.warning("[%s] 第 %d 次请求被拒 (%d): %s", platform, attempt, resp.status_code, url)
-                    self._backoff(attempt)
-                    continue
+                    if attempt < self.cfg.max_retries:
+                        self._backoff(attempt)
+                        continue
+                    break
                 # 5xx 服务端错误, 纳入重试逻辑 (退避后重试)
                 if 500 <= resp.status_code < 600:
                     last_error = f"http_{resp.status_code}"
