@@ -299,6 +299,10 @@ class Database:
         with self._conn() as conn:
             with _lock:
                 cur = conn.execute("DELETE FROM products WHERE fetched_date < ?", (cutoff,))
+                # crawl_meta 每轮每平台都会写一行，只清 products 会让这张表
+                # 无限增长，与「清理过期数据、防止数据库无限增长」的初衷不符。
+                # created_at 是 UTC ISO 字符串，与 %Y-%m-%d 的 cutoff 可直接按序比较。
+                conn.execute("DELETE FROM crawl_meta WHERE created_at < ?", (cutoff,))
                 return cur.rowcount
 
     # ------------------------------------------------------------------
