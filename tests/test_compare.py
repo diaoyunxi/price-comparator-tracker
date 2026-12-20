@@ -90,6 +90,24 @@ class TestComputeRecommendations:
         recs = compute_recommendations(products, top_n=3)
         assert len(recs) == 3
 
+    def test_partial_custom_weights(self):
+        """只覆盖部分维度时，未给出的维度沿用默认权重而不应抛 KeyError"""
+        p1 = self._make("贵", 500.0, sales=100, rating=4.0)
+        p2 = self._make("便宜", 50.0, sales=100, rating=4.0)
+        for weights in ({"price": 1}, {"price": 0.5, "sales": 0.5}, {"sales": 1}):
+            recs = compute_recommendations([p1, p2], top_n=2, weights=weights)
+            assert len(recs) == 2, f"权重 {weights} 应返回两条推荐"
+            assert all(0 <= r.score <= 100 for r in recs)
+            assert recs[0].product.title == "便宜", f"权重 {weights} 下低价商品应排第一"
+
+    def test_unknown_weight_key_does_not_change_scores(self):
+        """未知键不参与归一化，得分应与不带该键时一致"""
+        p1 = self._make("贵", 500.0, sales=100, rating=4.0)
+        p2 = self._make("便宜", 50.0, sales=100, rating=4.0)
+        base = compute_recommendations([p1, p2], weights={"price": 1})
+        with_extra = compute_recommendations([p1, p2], weights={"price": 1, "bogus": 99})
+        assert [r.score for r in base] == [r.score for r in with_extra]
+
 
 # ---------------------------------------------------------------------------
 # platform_stats

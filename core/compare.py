@@ -90,12 +90,15 @@ def compute_recommendations(
     Args:
         products: 商品列表 (需已清洗)
         top_n: 推荐前 N 名
-        weights: 自定义权重 {price, sales, rating}
+        weights: 自定义权重 {price, sales, rating}；未提供的维度沿用默认权重
 
     Returns:
         推荐列表 (按得分降序)
     """
-    w = weights or {"price": 0.45, "sales": 0.30, "rating": 0.25}
+    # 自定义权重可以只覆盖部分维度，其余沿用默认值；只按三个已知维度归一化，
+    # 避免未知键参与求和或缺失键在计算得分时抛 KeyError。
+    default_weights = {"price": 0.45, "sales": 0.30, "rating": 0.25}
+    w = {k: (weights or {}).get(k, v) for k, v in default_weights.items()}
     sw = sum(w.values()) or 1.0
     w = {k: v / sw for k, v in w.items()}
 
