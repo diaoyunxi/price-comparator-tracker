@@ -56,3 +56,25 @@ def test_get_latest_by_keyword_filters_correctly(tmp_path):
     assert phones[0].title == "A"
     assert all(p.title != "B" for p in phones)
     db.close()
+
+
+def test_trend_ignores_invalid_price_snapshots(tmp_path):
+    """解析失败的 -1 快照不应把当日最低价拉成负数"""
+    db = Database(DBConfig(path=str(tmp_path / "history.db")))
+    good = Product(platform="jd", title="有效", price=99.5, url="https://example.com/a")
+    bad = Product(platform="jd", title="解析失败", price=-1.0, url="https://example.com/a")
+    db.save_products("手机", [good, bad])
+    trend = db.get_price_trend(good.url_hash)
+    assert trend and all(price > 0 for _date, price in trend), trend
+    kw_trend = db.get_trend_for_keyword("手机")
+    assert all(price > 0 for series in kw_trend.values() for _date, price in series)
+    db.close()
+
+
+def test_trend_empty_when_only_invalid_snapshots(tmp_path):
+    db = Database(DBConfig(path=str(tmp_path / "history.db")))
+    bad = Product(platform="jd", title="解析失败", price=-1.0, url="https://example.com/b")
+    db.save_products("手机", [bad])
+    assert db.get_price_trend(bad.url_hash) == []
+    assert db.get_trend_for_keyword("手机") == {}
+    db.close()
