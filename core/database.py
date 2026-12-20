@@ -236,7 +236,7 @@ class Database:
             rows = conn.execute(
                 """SELECT fetched_date, MIN(price) AS price
                    FROM products
-                   WHERE url_hash = ? AND fetched_date >= ?
+                   WHERE url_hash = ? AND fetched_date >= ? AND price > 0
                    GROUP BY fetched_date
                    ORDER BY fetched_date ASC""",
                 (url_hash, since),
@@ -255,7 +255,7 @@ class Database:
             rows = conn.execute(
                 """SELECT url_hash, fetched_date, MIN(price) AS price
                    FROM products
-                   WHERE keyword = ? AND fetched_date >= ? AND url_hash != ''
+                   WHERE keyword = ? AND fetched_date >= ? AND url_hash != '' AND price > 0
                    GROUP BY url_hash, fetched_date
                    ORDER BY url_hash, fetched_date""",
                 (keyword, since),
