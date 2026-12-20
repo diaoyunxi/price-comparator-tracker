@@ -81,3 +81,39 @@ class AntiCrawlRetryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AntiCrawlCaptchaOutcomeTest(unittest.TestCase):
+    def test_unsolved_captcha_2xx_is_not_success(self):
+        """最后一次仍返回未解决的验证码页时，2xx 也不能算抓取成功。"""
+        session = _session(max_retries=2)
+        session.session.request = lambda **kwargs: _response(200, "请完成滑动验证")
+        with patch("core.anti_crawl.time.sleep"):
+            result = session.get("https://example.com")
+        self.assertFalse(result.success)
+        self.assertEqual(result.error, "captcha_triggered")
+
+    def test_solved_captcha_but_403_reports_http_error(self):
+        """solver 返回 True 但响应仍是 403 时，error 不能为空。"""
+        session = _session(max_retries=2)
+        session.captcha_solver = lambda content: True
+        session.session.request = lambda **kwargs: _response(403)
+        with patch("core.anti_crawl.time.sleep"):
+            result = session.get("https://example.com")
+        self.assertFalse(result.success)
+        self.assertEqual(result.error, "http_403")
+
+    def test_retry_user_agents_are_all_distinct(self):
+        """多次重试不会重复已用过的 UA 指纹。"""
+        session = _session(max_retries=6)
+        seen: list[str] = []
+
+        def fake_request(**kwargs):
+            seen.append(kwargs["headers"].get("User-Agent", ""))
+            return _response(403 if len(seen) < 6 else 200)
+
+        session.session.request = fake_request
+        with patch("core.anti_crawl.time.sleep"):
+            session.get("https://example.com", platform="jd")
+        self.assertEqual(len(seen), 6)
+        self.assertEqual(len(set(seen)), 6, "重试不得复用已用过的 User-Agent")
