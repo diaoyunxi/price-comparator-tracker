@@ -299,6 +299,11 @@ class Database:
         with self._conn() as conn:
             with _lock:
                 cur = conn.execute("DELETE FROM products WHERE fetched_date < ?", (cutoff,))
+                # crawl_meta.created_at 与 products.fetched_at 同为 UTC ISO 字符串，
+                # 按同一 cutoff 清理，避免采集元信息无限累积、与历史快照口径不一致
+                conn.execute(
+                    "DELETE FROM crawl_meta WHERE substr(created_at, 1, 10) < ?", (cutoff,)
+                )
                 return cur.rowcount
 
     # ------------------------------------------------------------------
