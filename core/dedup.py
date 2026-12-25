@@ -136,19 +136,45 @@ def apply_final_price(p: Product) -> None:
 
     规则:
     - 当 p.coupon.discount > 0 且 p.price > 0 时:
-      final_price = p.price - p.coupon.discount (最低 0.01 元)
-      coupon_rate = p.coupon.discount / p.price
+      - 若满减有门槛 (min_spend > 0) 且 p.price < min_spend, 不满足条件,
+        降级为挂牌价口径 (final_price = -1.0)
+      - 否则: final_price = p.price - p.coupon.discount (最低 0.01 元)
+        coupon_rate = p.coupon.discount / p.price
+    - 若 coupon.detail 包含 "final_hint=X" (已知到手价), 直接使用 X 作为 final_price
     - 否则: final_price = -1.0, coupon_rate = 0.0 (降级为挂牌价口径)
 
     Args:
         p: 商品对象 (会原地修改)
     """
-    if p.coupon is not None and p.coupon.discount > 0 and p.price > 0:
-        p.final_price = max(p.price - p.coupon.discount, 0.01)
-        p.coupon_rate = min(p.coupon.discount / p.price, 1.0)
-    else:
+    import re as _re
+
+    if p.coupon is None or p.price <= 0:
         p.final_price = -1.0
         p.coupon_rate = 0.0
+        return
+
+    # 已知到手价 (如 "券后80")
+    hint_m = _re.search(r"final_hint=([\d.]+)", p.coupon.detail)
+    if hint_m:
+        hint_val = float(hint_m.group(1))
+        if 0 < hint_val < p.price:
+            p.final_price = hint_val
+            p.coupon_rate = min((p.price - hint_val) / p.price, 1.0)
+            return
+
+    if p.coupon.discount <= 0:
+        p.final_price = -1.0
+        p.coupon_rate = 0.0
+        return
+
+    # 满减门槛检查: 价格未达到 min_spend 时不享受满减
+    if p.coupon.min_spend > 0 and p.price < p.coupon.min_spend:
+        p.final_price = -1.0
+        p.coupon_rate = 0.0
+        return
+
+    p.final_price = max(p.price - p.coupon.discount, 0.01)
+    p.coupon_rate = min(p.coupon.discount / p.price, 1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -199,13 +225,15 @@ def clean_products(products: list[Product]) -> tuple[list[Product], dict]:
         cleaned.append(p)
 
     # 3. 去重 (保留首次出现, 已按平台/标题归一化/价格档位)
+    # 到手价口径: 同挂牌价但不同优惠的卡片保留 (不同到手价是有价值的数据)
     seen: set = set()
     deduped: list[Product] = []
     for p in cleaned:
-        if p.dedup_key in seen:
+        dedup_with_fp = (p.dedup_key, round(p.final_price, 2))
+        if dedup_with_fp in seen:
             stats["duplicates"] += 1
             continue
-        seen.add(p.dedup_key)
+        seen.add(dedup_with_fp)
         deduped.append(p)
 
     # 4. 排序: 有效价格升序, 无效价格 (<=0) 排末尾

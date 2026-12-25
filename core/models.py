@@ -32,6 +32,7 @@ class Promotion:
     discount: float = 0.0  # 减免金额 (元); 未知时为 0
     source: str = ""  # 采集来源: page=页面可见, inferred=由文案推导, mock=模拟
     detail: str = ""  # 原始文案 (用于审计与 tooltip)
+    min_spend: float = 0.0  # 满减门槛 (满X减Y 中的 X), 0 表示无门槛 (非满减类型)
 
 @dataclass
 class Product:
@@ -104,6 +105,7 @@ class Product:
                 discount=float(coupon_data.get("discount", 0.0)),
                 source=coupon_data.get("source", ""),
                 detail=coupon_data.get("detail", ""),
+                min_spend=float(coupon_data.get("min_spend", 0.0)),
             )
         return cls(
             platform=d.get("platform", ""),

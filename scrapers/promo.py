@@ -14,9 +14,8 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import asdict
-from typing import Optional
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import Tag
 
 from core.models import Promotion
 
@@ -28,7 +27,7 @@ logger = logging.getLogger("scraper.promo")
 
 # 满减文案: "满300减40" / "跨店每300减40" / "满X元减Y元"
 _FULL_REDUCTION = re.compile(
-    r"(?:跨店)?(?:每)?满\s*(\d+(?:\.\d+)?)\s*元?\s*(?:减|立减)\s*(\d+(?:\.\d+)?)\s*元?",
+    r"(?:跨店每|每|满)\s*(\d+(?:\.\d+)?)\s*元?\s*(?:减|立减)\s*(\d+(?:\.\d+)?)\s*元?",
     re.IGNORECASE,
 )
 
@@ -55,14 +54,41 @@ _DIRECT_REDUCTION = re.compile(
 
 
 def _clean_text(el: Tag | None) -> str:
-    """提取元素的纯文本并去除多余空白"""
+    """提取元素的纯文本并去除多余空白, 排除 display:none / hidden 的元素"""
     if el is None:
         return ""
-    text = el.get_text(separator=" ", strip=True)
+    # 收集所有后代元素, 过滤掉显式隐藏的元素
+    parts: list[str] = []
+    for child in el.descendants:
+        if isinstance(child, str):
+            # 检查该文本节点的父元素是否可见
+            parent = child.parent
+            if parent is None:
+                continue
+            style = parent.get("style", "")
+            classes = parent.get("class", [])
+            if "display:none" in style.replace(" ", "").lower():
+                continue
+            if "hidden" in classes:
+                continue
+            parts.append(child.strip())
+        elif isinstance(child, Tag):
+            style = child.get("style", "")
+            classes = child.get("class", [])
+            if "display:none" in style.replace(" ", "").lower():
+                continue
+            if "hidden" in classes:
+                continue
+            # 获取该子元素的文本
+            child_text = child.get_text(separator=" ", strip=True)
+            if child_text:
+                parts.append(child_text)
+    # 重新拼接并清理
+    text = " ".join(parts)
     return re.sub(r"\s+", " ", text).strip()
 
 
-def extract_promotion(card: Tag | None) -> Optional[Promotion]:
+def extract_promotion(card: Tag | None) -> Promotion | None:
     """
     从商品卡片中提取主要优惠信息
 
@@ -89,7 +115,7 @@ def extract_promotion(card: Tag | None) -> Optional[Promotion]:
 
     # 1. 满减: "满X减Y"
     for m in _FULL_REDUCTION.finditer(text):
-        threshold = float(m.group(1))
+        min_spend = float(m.group(1))
         discount = float(m.group(2))
         if discount > 0:
             candidates.append(
@@ -99,6 +125,7 @@ def extract_promotion(card: Tag | None) -> Optional[Promotion]:
                     discount=discount,
                     source="page",
                     detail=m.group(0).strip(),
+                    min_spend=min_spend,
                 )
             )
 
@@ -139,22 +166,23 @@ def extract_promotion(card: Tag | None) -> Optional[Promotion]:
                 )
             )
 
-    # 4. 百亿补贴 / 会员价 (标签型, 无独立减免金额, 靠差价推算)
-    if _SUBSIDY_TAG.search(text) or _MEMBER_TAG.search(text):
-        # 尝试从卡片中找券后价
-        after_match = _AFTER_COUPON.search(text)
-        if after_match:
-            # 券后价在卡片中直接展示, 需与当前价比较; 这里简化: 标记为补贴
-            # 金额暂设 0, 由调用方若有挂牌价则自行推算
-            candidates.append(
-                Promotion(
-                    type="other",
-                    name=after_match.group(0).strip(),
-                    discount=0.0,
-                    source="page",
-                    detail=after_match.group(0).strip(),
-                )
+    # 4. 百亿补贴 / 会员价 / 券后价 (标签型)
+    # 若卡片中有 "券后X" 金额, 则该金额是到手价而非减免额;
+    # 标记 type="other" + detail 中记录已知到手价, 供 apply_final_price 直接使用
+    subsidy_tag = _SUBSIDY_TAG.search(text)
+    member_tag = _MEMBER_TAG.search(text)
+    after_match = _AFTER_COUPON.search(text)
+    if (subsidy_tag or member_tag) and after_match:
+        final_hint = float(after_match.group(1))
+        candidates.append(
+            Promotion(
+                type="other",
+                name=after_match.group(0).strip(),
+                discount=0.0,
+                source="page",
+                detail=f"final_hint={final_hint}",
             )
+        )
 
     if not candidates:
         return None

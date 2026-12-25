@@ -68,14 +68,14 @@ class Database:
     );
     """
 
-    # 老库迁移: 检查并添加新列
-    _MIGRATION_COLUMNS = [
+    # 老库迁移: 检查并添加新列 (用 tuple 避免 RUF012 可变类属性问题)
+    _MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
         ("coupon_type", "TEXT NOT NULL DEFAULT ''"),
         ("coupon_name", "TEXT NOT NULL DEFAULT ''"),
         ("coupon_amount", "REAL NOT NULL DEFAULT 0"),
         ("final_price", "REAL NOT NULL DEFAULT -1"),
         ("coupon_rate", "REAL NOT NULL DEFAULT 0"),
-    ]
+    )
 
     def __init__(self, cfg: DBConfig | None = None) -> None:
         self.cfg = cfg or get_config().db
@@ -135,7 +135,7 @@ class Database:
             # 老库迁移: 检查 products 表是否缺少新列, 缺则 ALTER TABLE ADD COLUMN
             self._migrate_columns(conn)
 
-    def _migrate_columns(self, conn: "sqlite3.Connection") -> None:
+    def _migrate_columns(self, conn: sqlite3.Connection) -> None:
         """为老数据库添加缺失的新列 (Issue #180)"""
         try:
             rows = conn.execute("PRAGMA table_info(products)").fetchall()

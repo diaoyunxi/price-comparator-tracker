@@ -131,6 +131,8 @@ class PddScraper(BaseScraper):
                 shop_el = el.select_one(".mall, .shop, .store, [class*=shop]")
                 shop = shop_el.get_text(strip=True) if shop_el else "拼多多商家"
 
+                # Issue #180: 提取页面可见优惠文案
+                coupon = extract_promotion(el)
                 products.append(
                     Product(
                         platform=self.platform,
@@ -141,6 +143,7 @@ class PddScraper(BaseScraper):
                         shop_rating=-1.0,
                         url=url,
                         sku_id=str(goods_id),
+                        coupon=coupon,
                     )
                 )
                 if len(products) >= limit:
