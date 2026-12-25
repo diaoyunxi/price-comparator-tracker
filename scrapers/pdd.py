@@ -20,6 +20,7 @@ from urllib.parse import quote
 from bs4 import BeautifulSoup
 
 from core.models import Product
+from scrapers.promo import extract_promotion
 from scrapers.base import BaseScraper
 
 logger = logging.getLogger("scraper.pdd")

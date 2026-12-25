@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from core.models import CrawlResult
 
-from core.models import Product
+from core.models import Product, Promotion
 
 # ---------------------------------------------------------------------------
 # 词库
@@ -199,6 +199,24 @@ class MockScraper:
         return CrawlResult(keyword=keyword, platform="mock", products=products, used_mock=True, elapsed=0.0)
 
 
+def _gen_coupon_mock() -> Promotion | None:
+    """
+    生成模拟优惠券 (约 40% 商品带券, 减免 5%~15%)
+    """
+    if random.random() >= 0.4:
+        return None
+    discount_rate = random.uniform(0.05, 0.15)
+    types = ["coupon", "red_packet", "full_reduction"]
+    t = random.choice(types)
+    names = {
+        "coupon": ["平台优惠券", "店铺优惠券", "新人券"],
+        "red_packet": ["红包", "限时红包"],
+        "full_reduction": ["跨店满减", "满300减40", "满200减25"],
+    }
+    name = random.choice(names[t])
+    return Promotion(type=t, name=name, discount=round(discount_rate * 100, 2), source="mock", detail=name)
+
+
 def generate_mock_for_platform(keyword: str, platform: str, limit: int = 30) -> list[Product]:
     """
     为指定平台生成 Mock 商品 (用于真实爬虫回退)
@@ -217,17 +235,20 @@ def generate_mock_for_platform(keyword: str, platform: str, limit: int = 30) -> 
     for i in range(limit):
         title = _gen_title(keyword)
         sku = _hash_sku(keyword, i, platform)
+        price = _gen_price(base)
+        coupon = _gen_coupon_mock()
         products.append(
             Product(
                 platform=platform,
                 title=title,
-                price=_gen_price(base),
+                price=price,
                 sales=_gen_sales(),
                 shop=_gen_shop(),
                 shop_rating=_gen_rating(),
                 url=url_tpl.format(sku=sku),
                 image_url="",
                 sku_id=sku,
+                coupon=coupon,
             )
         )
     return products
@@ -253,6 +274,22 @@ def generate_sample_dataset(keyword: str = "蓝牙耳机") -> list[Product]:
     return result
 
 
+def _gen_coupon_mock_with_rng(rng: random.Random) -> Promotion | None:
+    """使用指定 Random 实例生成模拟优惠券"""
+    if rng.random() >= 0.4:
+        return None
+    discount_rate = rng.uniform(0.05, 0.15)
+    types = ["coupon", "red_packet", "full_reduction"]
+    t = rng.choice(types)
+    names = {
+        "coupon": ["平台优惠券", "店铺优惠券", "新人券"],
+        "red_packet": ["红包", "限时红包"],
+        "full_reduction": ["跨店满减", "满300减40", "满200减25"],
+    }
+    name = rng.choice(names[t])
+    return Promotion(type=t, name=name, discount=round(discount_rate * 100, 2), source="mock", detail=name)
+
+
 def _generate_mock_for_platform_with_rng(keyword: str, platform: str, limit: int, rng: random.Random) -> list[Product]:
     """使用指定 Random 实例为平台生成 Mock 商品 (供 generate_sample_dataset 内部使用)"""
     base = _base_price_for_keyword(keyword)
@@ -261,17 +298,20 @@ def _generate_mock_for_platform_with_rng(keyword: str, platform: str, limit: int
     for i in range(limit):
         title = _gen_title_with_rng(keyword, rng)
         sku = _hash_sku(keyword, i, platform)
+        price = _gen_price_with_rng(base, rng)
+        coupon = _gen_coupon_mock_with_rng(rng)
         products.append(
             Product(
                 platform=platform,
                 title=title,
-                price=_gen_price_with_rng(base, rng),
+                price=price,
                 sales=_gen_sales_with_rng(rng),
                 shop=_gen_shop_with_rng(rng),
                 shop_rating=_gen_rating_with_rng(rng),
                 url=url_tpl.format(sku=sku),
                 image_url="",
                 sku_id=sku,
+                coupon=coupon,
             )
         )
     return products

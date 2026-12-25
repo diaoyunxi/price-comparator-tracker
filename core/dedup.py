@@ -128,6 +128,29 @@ def clean_title(title: str) -> str:
     return s
 
 
+
+
+def apply_final_price(p: Product) -> None:
+    """
+    计算并设置商品到手价 (Issue #180)
+
+    规则:
+    - 当 p.coupon.discount > 0 且 p.price > 0 时:
+      final_price = p.price - p.coupon.discount (最低 0.01 元)
+      coupon_rate = p.coupon.discount / p.price
+    - 否则: final_price = -1.0, coupon_rate = 0.0 (降级为挂牌价口径)
+
+    Args:
+        p: 商品对象 (会原地修改)
+    """
+    if p.coupon is not None and p.coupon.discount > 0 and p.price > 0:
+        p.final_price = max(p.price - p.coupon.discount, 0.01)
+        p.coupon_rate = min(p.coupon.discount / p.price, 1.0)
+    else:
+        p.final_price = -1.0
+        p.coupon_rate = 0.0
+
+
 # ---------------------------------------------------------------------------
 # 主清洗函数
 # ---------------------------------------------------------------------------
@@ -163,6 +186,8 @@ def clean_products(products: list[Product]) -> tuple[list[Product], dict]:
         p.sales = parse_sales(p.sales)
         p.shop_rating = parse_rating(p.shop_rating)
         p.shop = (p.shop or "").strip()
+        # 计算到手价 (兜底重算, 防止爬虫算错口径)
+        apply_final_price(p)
 
         # 2. 异常过滤
         if not p.title:
@@ -194,6 +219,7 @@ def clean_products(products: list[Product]) -> tuple[list[Product], dict]:
 
 
 __all__ = [
+    "apply_final_price",
     "clean_products",
     "clean_title",
     "parse_price",

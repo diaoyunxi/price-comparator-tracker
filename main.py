@@ -188,6 +188,14 @@ async def _run_crawl_task(task_id: str, req: CrawlRequest) -> None:
             {"rank": r.rank, "score": r.score, "reason": r.reason, "product": r.product.to_dict()}
             for r in result.recommendations
         ]
+        result_dict["cheapest"] = result.cheapest.to_dict() if result.cheapest else None
+        result_dict["most_expensive"] = result.most_expensive.to_dict() if result.most_expensive else None
+        # Issue #180: 到手价口径
+        result_dict["cheapest_final"] = result.cheapest_final.to_dict() if result.cheapest_final else None
+        result_dict["most_expensive_final"] = result.most_expensive_final.to_dict() if result.most_expensive_final else None
+        result_dict["final_price_gap"] = result.final_price_gap
+        result_dict["final_price_gap_ratio"] = result.final_price_gap_ratio
+        # 更新 platform_stats 序列化 (含到手价字段)
         result_dict["platform_stats"] = [
             {
                 "platform": s.platform,
@@ -196,13 +204,14 @@ async def _run_crawl_task(task_id: str, req: CrawlRequest) -> None:
                 "min_price": s.min_price,
                 "max_price": s.max_price,
                 "median_price": s.median_price,
+                "avg_final_price": s.avg_final_price,
+                "min_final_price": s.min_final_price,
+                "max_final_price": s.max_final_price,
                 "avg_sales": s.avg_sales,
                 "avg_rating": s.avg_rating,
             }
             for s in result.platform_stats
         ]
-        result_dict["cheapest"] = result.cheapest.to_dict() if result.cheapest else None
-        result_dict["most_expensive"] = result.most_expensive.to_dict() if result.most_expensive else None
 
         await tasks_store.update(
             task_id,

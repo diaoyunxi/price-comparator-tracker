@@ -21,6 +21,7 @@ from bs4 import BeautifulSoup
 
 from core.dedup import parse_price, parse_sales
 from core.models import Product
+from scrapers.promo import extract_promotion
 from scrapers.base import BaseScraper
 
 logger = logging.getLogger("scraper.jd")
@@ -131,6 +132,8 @@ class JDScraper(BaseScraper):
                 shop_el = el.select_one(".search_shop, .shop, .store")
                 shop = shop_el.get_text(strip=True) if shop_el else "京东自营"
 
+                # Issue #180: 提取页面可见优惠文案 (券后/满减/红包等)
+                coupon = extract_promotion(el)
                 products.append(
                     Product(
                         platform=self.platform,
@@ -141,6 +144,7 @@ class JDScraper(BaseScraper):
                         shop_rating=-1.0,
                         url=url,
                         sku_id=sku_id,
+                        coupon=coupon,
                     )
                 )
                 if len(products) >= limit:
@@ -210,6 +214,8 @@ class JDScraper(BaseScraper):
                         sku_id = m.group(1)
                 shop_el = el.select_one(".p-shop a, .p-shop")
                 shop = shop_el.get_text(strip=True) if shop_el else "京东"
+                # Issue #180: 提取页面可见优惠文案
+                coupon = extract_promotion(el)
                 products.append(
                     Product(
                         platform=self.platform,
@@ -220,6 +226,7 @@ class JDScraper(BaseScraper):
                         shop_rating=-1.0,
                         url=url,
                         sku_id=sku_id,
+                        coupon=coupon,
                     )
                 )
                 if len(products) >= limit:

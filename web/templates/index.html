@@ -76,15 +76,19 @@
                 <div class="value" id="statTotal">-</div>
             </div>
             <div class="stat-card">
-                <div class="label">最便宜</div>
+                <div class="label">最便宜 (挂牌)</div>
                 <div class="value" id="statCheapest">-</div>
             </div>
             <div class="stat-card">
-                <div class="label">最贵</div>
+                <div class="label">最贵 (挂牌)</div>
                 <div class="value danger" id="statExpensive">-</div>
             </div>
             <div class="stat-card">
-                <div class="label">价差比</div>
+                <div class="label">到手价最低</div>
+                <div class="value" id="statFinalCheapest" style="color: #4ECDC4;">-</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">价差比 (挂牌)</div>
                 <div class="value warning" id="statGap">-</div>
             </div>
         </div>
@@ -104,6 +108,7 @@
                         <th>均价</th>
                         <th>最高价</th>
                         <th>中位价</th>
+                        <th>到手均价</th>
                         <th>均销量</th>
                         <th>均评分</th>
                     </tr>
@@ -145,7 +150,9 @@
                             <th>#</th>
                             <th>平台</th>
                             <th>商品标题</th>
-                            <th>价格</th>
+                            <th>挂牌价</th>
+                            <th>优惠</th>
+                            <th>到手价</th>
                             <th>销量</th>
                             <th>店铺</th>
                             <th>评分</th>
@@ -231,10 +238,16 @@
             expensive ? `¥${expensive.price.toFixed(2)}` : '-';
         document.getElementById('statGap').textContent =
             result.price_gap_ratio != null ? `${result.price_gap_ratio.toFixed(1)}%` : '-';
+        // Issue #180: 到手价最低 (无到手价数据时显示 "-")
+        const cheapestFinal = result.cheapest_final;
+        document.getElementById('statFinalCheapest').textContent =
+            (cheapestFinal && cheapestFinal.final_price > 0) ? `¥${cheapestFinal.final_price.toFixed(2)}` : '-';
 
         // 平台对比表
         const tbody = document.getElementById('platformTbody');
-        tbody.innerHTML = platforms.map(s => `
+        tbody.innerHTML = platforms.map(s => {
+            const finalAvg = (s.avg_final_price > 0) ? `¥${s.avg_final_price.toFixed(2)}` : '<span style="color:var(--text-muted)">N/A</span>';
+            return `
             <tr>
                 <td>${platformTag(PLATFORM_NAMES[s.platform] ? s.platform : 'mock')}</td>
                 <td>${s.count}</td>
@@ -242,10 +255,12 @@
                 <td class="price">¥${s.avg_price.toFixed(2)}</td>
                 <td class="price high">¥${s.max_price.toFixed(2)}</td>
                 <td>¥${s.median_price.toFixed(2)}</td>
+                <td>${finalAvg}</td>
                 <td>${fmtSales(s.avg_sales)}</td>
                 <td>${fmtRating(s.avg_rating)}</td>
             </tr>
-        `).join('');
+        `;
+        }).join('');
         document.getElementById('platformBadge').textContent = `${platforms.length} 个平台`;
 
         // 商品列表
@@ -256,6 +271,11 @@
             const rec = recMap[p.url_hash || p.url];
             const rankBadge = rec ? `<span class="recommend-rank ${rec.rank===1?'r1':''}" title="${escapeHtml(rec.reason)}">${rec.rank}</span>` : '';
             const mockTag = p.platform === 'mock' ? '<span class="mock-tag">MOCK</span>' : '';
+            // Issue #180: 优惠文案列
+            const couponText = p.coupon ? escapeHtml(p.coupon.name || '') : '<span style="color:var(--text-muted)">-</span>';
+            const finalPriceCell = (p.final_price > 0)
+                ? `<span style="color:#4ECDC4">¥${p.final_price.toFixed(2)}</span>`
+                : '<span style="color:var(--text-muted)">N/A</span>';
             return `
                 <tr data-url-hash="${p.url_hash || ''}" style="cursor: pointer;">
                     <td>${i + 1}</td>
@@ -265,6 +285,8 @@
                         ${mockTag}
                     </td>
                     <td class="price">${fmtPrice(p.price)}</td>
+                    <td style="font-size:12px">${couponText}</td>
+                    <td class="price">${finalPriceCell}</td>
                     <td>${fmtSales(p.sales)}</td>
                     <td>${escapeHtml(p.shop)}</td>
                     <td>${fmtRating(p.shop_rating)}</td>
