@@ -17,6 +17,7 @@ Mock 数据生成器
 from __future__ import annotations
 
 import hashlib
+import math
 import random
 from typing import TYPE_CHECKING
 
@@ -213,11 +214,12 @@ def _gen_coupon_mock(price: float = 100.0) -> Promotion | None:
     types = ["coupon", "red_packet", "full_reduction"]
     t = random.choice(types)
     if t == "full_reduction":
-        # 满减: 门槛 = price, 减免 = rate * price (保证 name 和 discount 一致)
-        min_spend = round(price, 0)
+        # 满减: 门槛 = floor(price) (保证在商品价格处一定满足门槛), 减免 = rate * price (5%~15% of price)
+        min_spend = math.floor(price)
         discount = round(discount_rate * price, 2)
-        name = f"满{min_spend:.0f}减{discount:.0f}"
-        return Promotion(type=t, name=name, discount=discount, source="mock", detail=name, min_spend=min_spend)
+        # 名称数字精度与 discount 一致 (两位小数), 避免 "满300减13" 与 discount=12.67 不符
+        name = f"满{min_spend:g}减{discount:.2f}"
+        return Promotion(type=t, name=name, discount=discount, source="mock", detail=name, min_spend=float(min_spend))
     else:
         names = {
             "coupon": ["平台优惠券", "店铺优惠券", "新人券"],
@@ -286,17 +288,17 @@ def generate_sample_dataset(keyword: str = "蓝牙耳机") -> list[Product]:
 
 
 def _gen_coupon_mock_with_rng(rng: random.Random, price: float = 100.0) -> Promotion | None:
-    """使用指定 Random 实例生成模拟优惠券 (满减 name 和 discount 一致)"""
+    """使用指定 Random 实例生成模拟优惠券 (满减 name 和 discount 一致, 保持种子可复现)"""
     if rng.random() >= 0.4:
         return None
     discount_rate = rng.uniform(0.05, 0.15)
     types = ["coupon", "red_packet", "full_reduction"]
     t = rng.choice(types)
     if t == "full_reduction":
-        min_spend = round(price, 0)
+        min_spend = math.floor(price)
         discount = round(discount_rate * price, 2)
-        name = f"满{min_spend:.0f}减{discount:.0f}"
-        return Promotion(type=t, name=name, discount=discount, source="mock", detail=name, min_spend=min_spend)
+        name = f"满{min_spend:g}减{discount:.2f}"
+        return Promotion(type=t, name=name, discount=discount, source="mock", detail=name, min_spend=float(min_spend))
     else:
         names = {
             "coupon": ["平台优惠券", "店铺优惠券", "新人券"],

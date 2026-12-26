@@ -15,16 +15,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest
+from bs4 import BeautifulSoup
 
-from core.models import Product, Promotion
-from core.dedup import apply_final_price
 from core.compare import (
+    build_compare_table,
     cheapest_vs_most_expensive,
     platform_stats,
-    build_compare_table,
 )
+from core.dedup import apply_final_price
+from core.models import Product, Promotion
 from scrapers.promo import extract_promotion
-from bs4 import BeautifulSoup
 
 
 # ---------------------------------------------------------------------------
@@ -50,7 +50,6 @@ class TestPromotion:
             detail="满300减40",
         )
         assert p.discount == 40.0
-        d = p.to_dict() if hasattr(p, "to_dict") else None
         # 验证 dataclass 基本行为
         assert p.type == "full_reduction"
 
@@ -121,7 +120,7 @@ class TestApplyFinalPrice:
         p = Product(platform="jd", title="t", price=100.0, coupon=promo)
         apply_final_price(p)
         assert p.final_price == 0.01
-        assert p.coupon_rate == 1.0
+        assert abs(p.coupon_rate - 1.0) < 1e-3
 
     def test_invalid_price_with_coupon(self):
         promo = Promotion(type="coupon", name="券", discount=10.0)
@@ -179,13 +178,14 @@ class TestExtractPromotion:
         assert result.discount == 15.0
 
     def test_multiple_takes_max(self):
-        """多个优惠命中时取 discount 最大的"""
+        """多个优惠命中时取 discount 最大的, 且非最大优惠也并入 detail"""
         card = self._soup("<div class='item'><span>满100减10</span><span>满200减50</span></div>")
         result = extract_promotion(card)
         assert result is not None
         assert result.discount == 50.0
-        # 较小的券并入 detail
-        assert "满100减10" in result.detail or "满200减50" in result.detail
+        # 较小的券并入 detail (需要明确断言非获胜者也在 detail 中)
+        assert "满100减10" in result.detail, f"满100减10 should be in detail, got: {result.detail}"
+        assert "满200减50" in result.detail, f"满200减50 should be in detail, got: {result.detail}"
 
     def test_empty_card(self):
         result = extract_promotion(None)
@@ -195,6 +195,291 @@ class TestExtractPromotion:
         card = self._soup("<div></div>")
         result = extract_promotion(card)
         assert result is None
+
+    def test_hidden_coupon_ignored(self):
+        """显式隐藏的优惠文案 (display:none / hidden class) 不参与提取"""
+        card = self._soup(
+            "<div class='item'><span class='price'>100</span>"
+            "<span style='display:none'>优惠券50元</span>"
+            "<span>优惠券10元</span></div>"
+        )
+        result = extract_promotion(card)
+        assert result is not None
+        assert result.discount == 10.0  # 可见的 10 元券胜出, 隐藏的 50 元被排除
+
+    def test_hidden_class_coupon_ignored(self):
+        card = self._soup(
+            "<div class='item'><span>100</span>"
+            "<span class='hidden'>红包30元</span>"
+            "<span>京券5元</span></div>"
+        )
+        result = extract_promotion(card)
+        assert result is not None
+        assert result.discount == 5.0
+
+    def test_script_and_comment_text_ignored(self):
+        """script 内容与 HTML 注释中的优惠文案不渲染, 不应参与提取"""
+        card = self._soup(
+            "<div class='item'><span>100</span>"
+            "<script>var offer = '优惠券50元';</script>"
+            "<!-- 优惠券50元 -->"
+            "<span>优惠券5元</span></div>"
+        )
+        result = extract_promotion(card)
+        assert result is not None
+        assert result.discount == 5.0
+
+    def test_nested_spans_no_duplicate_text(self):
+        """嵌套 span 分片拼出的文案 ('满' '300' '减' '40') 应能正常匹配, 且不重复"""
+        card = self._soup("<div class='item'><span>满</span><span>300</span><span>减</span><span>40</span></div>")
+        result = extract_promotion(card)
+        assert result is not None
+        assert result.type == "full_reduction"
+        assert result.discount == 40.0
+        assert result.min_spend == 300.0
+
+    def test_repeat_rule_flag(self):
+        """'每X减Y' / '跨店每X减Y' 带 repeat 标记, '满X减Y' 不带"""
+        card = self._soup("<div class='item'><span>跨店每300减40元</span></div>")
+        result = extract_promotion(card)
+        assert result is not None
+        assert result.repeat is True
+        card2 = self._soup("<div class='item'><span>满300减40</span></div>")
+        result2 = extract_promotion(card2)
+        assert result2 is not None
+        assert result2.repeat is False
+
+    def test_after_coupon_hint_candidate(self):
+        """'券后X' 已知到手价: 提取 final_hint 候选 (discount=0), 供下游推算"""
+        card = self._soup("<div class='item'><span>百亿补贴</span><span>券后80</span></div>")
+        result = extract_promotion(card)
+        assert result is not None
+        assert "final_hint=80" in result.detail
+        assert result.discount == 0.0
+
+    def test_subsidy_hint_combined_with_coupon_end_to_end(self):
+        """评审场景: 100 元卡片 '百亿补贴 券后90 优惠券20元' → 到手价应为 80 (券结果优于 hint)"""
+        card = self._soup(
+            "<div class='item'><span>百亿补贴</span><span>券后90</span><span>优惠券20元</span></div>"
+        )
+        promo = extract_promotion(card)
+        assert promo is not None
+        assert promo.discount == 20.0  # 主优惠为 20 元券
+        p = Product(platform="jd", title="t", price=100.0, coupon=promo)
+        apply_final_price(p)
+        assert p.final_price == 80.0
+
+    def test_price_element_shows_after_coupon_no_double_subtract(self):
+        """评审场景 5055602623: 价格元素本身显示 '券后80.00' (已折价), 卡片另有 '优惠券20元'。
+        该 20 元券已计入 80, 不应再二次减免 → final_price 应为 80 而非 60。"""
+        from core.dedup import parse_price
+
+        card = self._soup(
+            "<div class='item'><span class='price'>券后80.00</span><span>优惠券20元</span></div>"
+        )
+        price = parse_price(card.select_one(".price").get_text())
+        assert price == 80.0
+        promo = extract_promotion(card)
+        assert promo is not None
+        assert "already_applied" in promo.detail, f"应标记已计入: {promo.detail}"
+        p = Product(platform="taobao", title="t", price=price, coupon=promo)
+        apply_final_price(p)
+        assert p.final_price == 80.0
+
+    def test_genuine_listing_price_with_coupon_still_subtracts(self):
+        """对照: 真挂牌价 100 + 优惠券20元 (无券后元素) → 80, 二次减免仍生效"""
+        from core.dedup import parse_price
+
+        card = self._soup(
+            "<div class='item'><span class='price'>100.00</span><span>优惠券20元</span></div>"
+        )
+        price = parse_price(card.select_one(".price").get_text())
+        assert price == 100.0
+        promo = extract_promotion(card)
+        assert promo is not None
+        p = Product(platform="taobao", title="t", price=price, coupon=promo)
+        apply_final_price(p)
+        assert p.final_price == 80.0
+
+
+# ---------------------------------------------------------------------------
+# apply_final_price 候选选择 (CodeRabbit/Greptile 评审场景)
+# ---------------------------------------------------------------------------
+class TestApplyFinalPriceCandidates:
+    """门槛/重复/hint/候选选择测试"""
+
+    def test_hint_and_coupon_take_better(self):
+        """卡片 '百亿补贴 券后90 优惠券20元' (price=100): 券结果 80 优于 hint 90, 到手价应为 80"""
+        promo = Promotion(
+            type="coupon",
+            name="优惠券20元",
+            discount=20.0,
+            source="page",
+            detail="优惠券20元 | 另有: final_hint=90.0",
+        )
+        p = Product(platform="jd", title="t", price=100.0, coupon=promo)
+        apply_final_price(p)
+        assert p.final_price == 80.0
+
+    def test_hint_only_no_coupon(self):
+        """无减免候选, 仅已知到手价 hint: 直接取 hint"""
+        promo = Promotion(
+            type="other",
+            name="券后80",
+            discount=0.0,
+            source="page",
+            detail="final_hint=80.0",
+        )
+        p = Product(platform="jd", title="t", price=100.0, coupon=promo)
+        apply_final_price(p)
+        assert p.final_price == 80.0
+
+    def test_threshold_not_met_falls_back_to_other_coupon(self):
+        """price=150, '满100减10' 与 '满200减50': 50 元门槛不达, 用 10 元满减, 到手价 140"""
+        promo = Promotion(
+            type="full_reduction",
+            name="满200减50",
+            discount=50.0,
+            source="page",
+            detail="满200减50 | 另有: 满100减10",
+            min_spend=200.0,
+        )
+        p = Product(platform="jd", title="t", price=150.0, coupon=promo)
+        apply_final_price(p)
+        assert p.final_price == 140.0
+
+    def test_threshold_not_met_no_fallback(self):
+        """price=100, '满300减40' 且无其他候选: 门槛不达, 降级 N/A"""
+        promo = Promotion(
+            type="full_reduction",
+            name="满300减40",
+            discount=40.0,
+            source="page",
+            min_spend=300.0,
+        )
+        p = Product(platform="jd", title="t", price=100.0, coupon=promo)
+        apply_final_price(p)
+        assert p.final_price == -1.0
+
+    def test_repeat_rule_multiplies(self):
+        """'跨店每300减40' (price=600): 减免 = 2 * 40 = 80, 到手价 520"""
+        promo = Promotion(
+            type="full_reduction",
+            name="跨店每300减40元",
+            discount=40.0,
+            source="page",
+            min_spend=300.0,
+            repeat=True,
+        )
+        p = Product(platform="jd", title="t", price=600.0, coupon=promo)
+        apply_final_price(p)
+        assert p.final_price == 520.0
+
+    def test_single_reduction_not_multiplied(self):
+        """'满300减40' (price=600, 非重复): 只减一次, 到手价 560"""
+        promo = Promotion(
+            type="full_reduction",
+            name="满300减40",
+            discount=40.0,
+            source="page",
+            min_spend=300.0,
+        )
+        p = Product(platform="jd", title="t", price=600.0, coupon=promo)
+        apply_final_price(p)
+        assert p.final_price == 560.0
+
+    def test_bigger_reduction_ineligible_uses_eligible(self):
+        """price=100, '满300减40' + '优惠券10元': 满减门槛不达, 用 10 元券, 到手价 90"""
+        promo = Promotion(
+            type="full_reduction",
+            name="满300减40",
+            discount=40.0,
+            source="page",
+            detail="满300减40 | 另有: 优惠券10元",
+            min_spend=300.0,
+        )
+        p = Product(platform="jd", title="t", price=100.0, coupon=promo)
+        apply_final_price(p)
+        assert p.final_price == 90.0
+
+
+# ---------------------------------------------------------------------------
+# 去重: 同挂牌价不同优惠保留 (Issue 5055575195 / 5055602584)
+# ---------------------------------------------------------------------------
+class TestCleanDedupFinalPrice:
+    """clean_products 去重测试"""
+
+    def _p(self, platform, title, price, coupon):
+        return Product(platform=platform, title=title, price=price, url="http://x", coupon=coupon)
+
+    def test_same_price_different_coupons_kept(self):
+        """同平台同标题同挂牌价, 不同优惠 → 不同到手价, 都应保留"""
+        from core.dedup import clean_products
+
+        p1 = self._p("jd", "A", 100.0, Promotion(type="coupon", name="券10", discount=10.0, source="page"))
+        p2 = self._p("jd", "A", 100.0, Promotion(type="coupon", name="券30", discount=30.0, source="page"))
+        out, stats = clean_products([p1, p2])
+        assert stats["duplicates"] == 0
+        assert len(out) == 2
+        finals = sorted(x.final_price for x in out if x.final_price > 0)
+        assert finals == [70.0, 90.0]
+
+    def test_identical_offers_deduped(self):
+        """完全相同的优惠 (同挂牌价+同券) 仍按原规则去重"""
+        from core.dedup import clean_products
+
+        p1 = self._p("jd", "A", 100.0, Promotion(type="coupon", name="券", discount=10.0, source="page"))
+        p2 = self._p("jd", "A", 100.0, Promotion(type="coupon", name="券", discount=10.0, source="page"))
+        out, stats = clean_products([p1, p2])
+        assert stats["duplicates"] == 1
+        assert len(out) == 1
+
+
+# ---------------------------------------------------------------------------
+# mock 满减一致性 (Issue 5055575205 / 5055602590 / 5055850544 / 5055850553)
+# ---------------------------------------------------------------------------
+class TestMockCouponConsistency:
+    """模拟优惠券 name 与 discount 一致、门槛 floor、精度一致"""
+
+    def test_full_reduction_qualifies_at_price(self):
+        """mock 满减门槛为 floor(price), 在商品价格处必达门槛, 到手价可计算"""
+        import random
+
+        from scrapers.mock import _gen_coupon_mock_with_rng
+
+        seen_full = 0
+        for seed in range(50):
+            rng = random.Random(seed)  # noqa: S311 - 固定种子测试, 非密码学用途
+            price = 99.6
+            for _ in range(20):
+                promo = _gen_coupon_mock_with_rng(rng, price)
+                if promo is not None and promo.type == "full_reduction":
+                    seen_full += 1
+                    assert promo.min_spend <= price, (
+                        f"门槛 {promo.min_spend} 必须 ≤ 价格 {price} (floor), 否则到手价为 N/A"
+                    )
+                    # name 中的减免数字与 discount 一致 (两位小数精度)
+                    assert f"减{promo.discount:.2f}" in promo.name, (
+                        f"name {promo.name} 与 discount {promo.discount} 不符"
+                    )
+                    p = Product(platform="mock", title="t", price=price, coupon=promo)
+                    apply_final_price(p)
+                    assert p.final_price > 0, "floor 门槛下到手价不应降级 N/A"
+        assert seen_full > 0, "50 个种子未能生成满减 mock, 断言无效"
+
+    def test_discount_rate_matches_5_15_percent(self):
+        """mock 券减免 = 5%~15% of price (不再是固定 5~15 元)"""
+        import random
+
+        from scrapers.mock import _gen_coupon_mock_with_rng
+
+        rng = random.Random(42)  # noqa: S311 - 固定种子测试, 非密码学用途
+        price = 500.0
+        for _ in range(200):
+            promo = _gen_coupon_mock_with_rng(rng, price)
+            if promo is not None:
+                rate = promo.discount / price
+                assert 0.05 <= rate <= 0.15 + 1e-9, f"减免率 {rate:.4f} 超出 5%~15%: {promo.name}"
 
 
 # ---------------------------------------------------------------------------

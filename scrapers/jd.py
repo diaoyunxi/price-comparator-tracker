@@ -21,8 +21,8 @@ from bs4 import BeautifulSoup
 
 from core.dedup import parse_price, parse_sales
 from core.models import Product
-from scrapers.promo import extract_promotion
 from scrapers.base import BaseScraper
+from scrapers.promo import extract_promotion
 
 logger = logging.getLogger("scraper.jd")
 

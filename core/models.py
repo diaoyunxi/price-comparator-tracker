@@ -33,6 +33,7 @@ class Promotion:
     source: str = ""  # 采集来源: page=页面可见, inferred=由文案推导, mock=模拟
     detail: str = ""  # 原始文案 (用于审计与 tooltip)
     min_spend: float = 0.0  # 满减门槛 (满X减Y 中的 X), 0 表示无门槛 (非满减类型)
+    repeat: bool = False  # 是否为"每X减Y"重复规则 (每满 min_spend 减 discount)
 
 @dataclass
 class Product:
@@ -106,6 +107,7 @@ class Product:
                 source=coupon_data.get("source", ""),
                 detail=coupon_data.get("detail", ""),
                 min_spend=float(coupon_data.get("min_spend", 0.0)),
+                repeat=bool(coupon_data.get("repeat", False)),
             )
         return cls(
             platform=d.get("platform", ""),
