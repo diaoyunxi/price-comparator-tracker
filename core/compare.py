@@ -37,6 +37,10 @@ class PlatformStats:
     median_price: float
     avg_sales: int
     avg_rating: float
+    # Issue #180: 到手价口径 (仅统计 final_price > 0 的商品; -1 表示无到手价数据)
+    avg_final_price: float = -1.0
+    min_final_price: float = -1.0
+    max_final_price: float = -1.0
 
 
 def _min_max(values: list[float]) -> tuple:
@@ -170,6 +174,10 @@ def platform_stats(products: list[Product], platform_names: dict | None = None) 
     """
     按平台聚合统计
 
+    新增到手价口径 (Issue #180):
+    - avg_final_price / min_final_price / max_final_price 仅统计 final_price > 0 的商品
+    - 平台无任何到手价数据时对应字段为 -1.0 (前端显示 N/A, 避免口径污染)
+
     Args:
         products: 商品列表
         platform_names: 平台标识 -> 中文名 映射
@@ -185,6 +193,7 @@ def platform_stats(products: list[Product], platform_names: dict | None = None) 
     result: list[PlatformStats] = []
     for plat, items in groups.items():
         prices = [it.price for it in items if it.price > 0]
+        final_prices = [it.final_price for it in items if it.final_price > 0]
         sales = [it.sales for it in items if it.sales >= 0]
         ratings = [it.shop_rating for it in items if it.shop_rating >= 0]
         if not prices:
@@ -192,6 +201,16 @@ def platform_stats(products: list[Product], platform_names: dict | None = None) 
         sorted_p = sorted(prices)
         n = len(sorted_p)
         median = sorted_p[n // 2] if n % 2 == 1 else (sorted_p[n // 2 - 1] + sorted_p[n // 2]) / 2
+
+        # 到手价口径
+        avg_final = -1.0
+        min_final = -1.0
+        max_final = -1.0
+        if final_prices:
+            avg_final = round(sum(final_prices) / len(final_prices), 2)
+            min_final = min(final_prices)
+            max_final = max(final_prices)
+
         result.append(
             PlatformStats(
                 platform=platform_names.get(plat, plat),
@@ -202,6 +221,9 @@ def platform_stats(products: list[Product], platform_names: dict | None = None) 
                 median_price=round(median, 2),
                 avg_sales=int(sum(sales) / len(sales)) if sales and len(sales) > 0 else 0,
                 avg_rating=round(sum(ratings) / len(ratings), 2) if ratings and len(ratings) > 0 else 0.0,
+                avg_final_price=avg_final,
+                min_final_price=min_final,
+                max_final_price=max_final,
             )
         )
     return result
@@ -211,16 +233,22 @@ def build_compare_table(products: list[Product]) -> list[dict]:
     """
     生成横向对比表格行 (供 CLI 富文本表格与 Web 表格共用)
 
+    Issue #180: 新增 coupon (优惠文案) 和 final_price (到手价) 两列;
+    无优惠时 coupon="" , final_price=-1.0 (导出 CSV 时前端显示 N/A)
+
     Returns:
-        [{'platform', 'title', 'price', 'sales', 'shop', 'shop_rating', 'url'}, ...]
+        [{'platform', 'title', 'price', 'coupon', 'final_price', 'sales', 'shop', 'shop_rating', 'url'}, ...]
     """
     rows = []
     for p in products:
+        coupon_text = p.coupon.name if p.coupon else ""
         rows.append(
             {
                 "platform": p.platform,
                 "title": p.title,
                 "price": p.price,
+                "coupon": coupon_text,
+                "final_price": p.final_price,
                 "sales": p.sales,
                 "shop": p.shop,
                 "shop_rating": p.shop_rating,
@@ -232,26 +260,52 @@ def build_compare_table(products: list[Product]) -> list[dict]:
     return rows
 
 
-def cheapest_vs_most_expensive(products: list[Product]) -> dict:
-    """
-    找出最便宜与最贵的商品 (用于在结果摘要中突出展示)
-
-    Returns:
-        {'cheapest': Product|None, 'most_expensive': Product|None,
-         'price_gap': float, 'price_gap_ratio': float}
-    """
-    valid = [p for p in products if p.price > 0]
+def _price_range(items: list[Product], price_attr: str = "price") -> dict:
+    """计算某价格口径 (price 或 final_price) 的最便宜/最贵/价差"""
+    valid = [p for p in items if getattr(p, price_attr, -1.0) > 0]
     if not valid:
-        return {"cheapest": None, "most_expensive": None, "price_gap": 0.0, "price_gap_ratio": 0.0}
-    cheapest = min(valid, key=lambda x: x.price)
-    expensive = max(valid, key=lambda x: x.price)
-    gap = expensive.price - cheapest.price
-    ratio = round(gap / cheapest.price * 100, 2) if cheapest.price > 0 else 0.0
+        return {
+            "cheapest": None,
+            "most_expensive": None,
+            "price_gap": 0.0,
+            "price_gap_ratio": 0.0,
+        }
+    cheapest = min(valid, key=lambda x: getattr(x, price_attr))
+    expensive = max(valid, key=lambda x: getattr(x, price_attr))
+    gap = getattr(expensive, price_attr) - getattr(cheapest, price_attr)
+    ratio = round(gap / getattr(cheapest, price_attr) * 100, 2) if getattr(cheapest, price_attr) > 0 else 0.0
     return {
         "cheapest": cheapest,
         "most_expensive": expensive,
         "price_gap": round(gap, 2),
         "price_gap_ratio": ratio,
+    }
+
+
+def cheapest_vs_most_expensive(products: list[Product]) -> dict:
+    """
+    找出最便宜与最贵的商品 (用于在结果摘要中突出展示)
+
+    Issue #180: 双口径
+    - 挂牌价口径: cheapest / most_expensive / price_gap / price_gap_ratio
+    - 到手价口径: cheapest_final / most_expensive_final / final_price_gap / final_price_gap_ratio
+      (仅当 ≥1 条商品有 final_price > 0 时才有值, 否则全为 None/0)
+
+    Returns:
+        dict (含两组字段)
+    """
+    range_list = _price_range(products, "price")
+    final_range = _price_range(products, "final_price")
+
+    return {
+        "cheapest": range_list["cheapest"],
+        "most_expensive": range_list["most_expensive"],
+        "price_gap": range_list["price_gap"],
+        "price_gap_ratio": range_list["price_gap_ratio"],
+        "cheapest_final": final_range["cheapest"],
+        "most_expensive_final": final_range["most_expensive"],
+        "final_price_gap": final_range["price_gap"],
+        "final_price_gap_ratio": final_range["price_gap_ratio"],
     }
 
 

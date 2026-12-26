@@ -21,6 +21,20 @@ def _norm_title(s: str) -> str:
     return s.lower()
 
 
+
+
+@dataclass
+class Promotion:
+    """一条优惠信息 (优惠券 / 红包 / 满减 / 会员价)"""
+
+    type: str = ""  # coupon=优惠券, red_packet=红包, full_reduction=满减, member=会员价, other
+    name: str = ""  # 优惠文案, 如 "满300减40" / "百亿补贴"
+    discount: float = 0.0  # 减免金额 (元); 未知时为 0
+    source: str = ""  # 采集来源: page=页面可见, inferred=由文案推导, mock=模拟
+    detail: str = ""  # 原始文案 (用于审计与 tooltip)
+    min_spend: float = 0.0  # 满减门槛 (满X减Y 中的 X), 0 表示无门槛 (非满减类型)
+    repeat: bool = False  # 是否为"每X减Y"重复规则 (每满 min_spend 减 discount)
+
 @dataclass
 class Product:
     """
@@ -47,6 +61,11 @@ class Product:
     url: str = ""
     image_url: str = ""
     sku_id: str = ""
+
+    # 优惠信息 (Issue #180: 到手价对比)
+    coupon: Promotion | None = None  # 主要优惠 (取折扣最大的一条), None 表示无优惠
+    final_price: float = -1.0  # 到手价 (元), -1 表示未知; 派生值 = price - coupon.discount
+    coupon_rate: float = 0.0  # 优惠率 (0~1), 用于展示 "省 xx%"; coupon.discount / price
 
     # 运行时附加字段 (不入库)
     fetched_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
@@ -78,6 +97,18 @@ class Product:
 
     @classmethod
     def from_dict(cls, d: dict) -> Product:
+        coupon_data = d.get("coupon")
+        coupon = None
+        if coupon_data and isinstance(coupon_data, dict):
+            coupon = Promotion(
+                type=coupon_data.get("type", ""),
+                name=coupon_data.get("name", ""),
+                discount=float(coupon_data.get("discount", 0.0)),
+                source=coupon_data.get("source", ""),
+                detail=coupon_data.get("detail", ""),
+                min_spend=float(coupon_data.get("min_spend", 0.0)),
+                repeat=bool(coupon_data.get("repeat", False)),
+            )
         return cls(
             platform=d.get("platform", ""),
             title=d.get("title", ""),
@@ -88,6 +119,9 @@ class Product:
             url=d.get("url", ""),
             image_url=d.get("image_url", ""),
             sku_id=d.get("sku_id", ""),
+            coupon=coupon,
+            final_price=float(d.get("final_price", -1)),
+            coupon_rate=float(d.get("coupon_rate", 0.0)),
             fetched_at=d.get("fetched_at", datetime.now(timezone.utc).isoformat(timespec="seconds")),
         )
 
@@ -124,4 +158,4 @@ class CrawlResult:
         }
 
 
-__all__ = ["CrawlResult", "Product", "_norm_title"]
+__all__ = ["CrawlResult", "Product", "Promotion", "_norm_title"]

@@ -21,6 +21,7 @@ from bs4 import BeautifulSoup
 
 from core.models import Product
 from scrapers.base import BaseScraper
+from scrapers.promo import extract_promotion
 
 logger = logging.getLogger("scraper.taobao")
 
@@ -125,6 +126,8 @@ class TaobaoScraper(BaseScraper):
                 shop_el = el.select_one(".shop, .store, .seller, [class*=shop]")
                 shop = shop_el.get_text(strip=True) if shop_el else "淘宝商家"
 
+                # Issue #180: 提取页面可见优惠文案 (券后/满减等)
+                coupon = extract_promotion(el)
                 products.append(
                     Product(
                         platform=self.platform,
@@ -135,6 +138,7 @@ class TaobaoScraper(BaseScraper):
                         shop_rating=-1.0,
                         url=url,
                         sku_id=sku_id,
+                        coupon=coupon,
                     )
                 )
                 if len(products) >= limit:
