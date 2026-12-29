@@ -133,7 +133,7 @@ class JDScraper(BaseScraper):
                 shop = shop_el.get_text(strip=True) if shop_el else "京东自营"
 
                 # Issue #180: 提取页面可见优惠文案 (券后/满减/红包等)
-                coupon = extract_promotion(el)
+                coupon = extract_promotion(el, price_el)
                 products.append(
                     Product(
                         platform=self.platform,
@@ -215,7 +215,7 @@ class JDScraper(BaseScraper):
                 shop_el = el.select_one(".p-shop a, .p-shop")
                 shop = shop_el.get_text(strip=True) if shop_el else "京东"
                 # Issue #180: 提取页面可见优惠文案
-                coupon = extract_promotion(el)
+                coupon = extract_promotion(el, price_el)
                 products.append(
                     Product(
                         platform=self.platform,

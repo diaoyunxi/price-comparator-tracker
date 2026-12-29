@@ -58,7 +58,7 @@ _PRICE_ELEMENT_SELECTORS = (
 
 # 京券 / 平台券 / 红包 带金额: "京券10元" / "红包5" / "平台券 20.00"
 _VOUCHER_AMOUNT = re.compile(
-    r"(?:京券|平台券|红包|优惠券)\s*[¥￥]?(\d+(?:\.\d+)?)\s*元?",
+    r"(?:京券|平台券|红包|优惠券)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*元?",
     re.IGNORECASE,
 )
 
@@ -84,7 +84,9 @@ _SKIP_TAGS = ("script", "style", "noscript")
 
 
 def _is_visible(node: Tag) -> bool:
-    """判断节点是否可见 (非 display:none, 非 hidden class)"""
+    """判断节点是否可见 (非 display:none, 非 hidden 属性/class)"""
+    if node.has_attr("hidden"):
+        return False
     style = node.get("style", "")
     if "display:none" in style.replace(" ", "").lower():
         return False
@@ -135,18 +137,22 @@ def _collect_visible_text(node: Tag) -> str:
 
 def _clean_text(el: Tag | None) -> str:
     """提取元素的可见纯文本并合并空白 (排除 display:none/hidden 与注释/脚本)"""
-    if el is None:
+    if el is None or not _is_visible(el):
         return ""
     text = _collect_visible_text(el)
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _price_element_text(card: Tag) -> str | None:
+def _price_element_text(card: Tag, price_element: Tag | None = None) -> str | None:
     """
-    查找卡片内价格元素的可见文本 (用于判断该元素是否直接展示 "券后X" 到手价)。
-    与 jd/taobao/pdd 爬虫使用的价格选择器保持一致。
-    未找到价格元素时返回 None。
+    取得卡片内价格元素的可见文本 (用于判断该元素是否直接展示 "券后X" 到手价)。
+
+    优先使用爬虫实际用来解析 price 的那个元素, 避免本函数按自己的选择器顺序
+    命中卡片上另一个价格元素, 导致 already_applied 判定与挂牌价口径不一致。
+    调用方未传入时退回按选择器查找。未找到价格元素时返回 None。
     """
+    if price_element is not None:
+        return _clean_text(price_element)
     for sel in _PRICE_ELEMENT_SELECTORS:
         el = card.select_one(sel)
         if el is not None:
@@ -154,12 +160,13 @@ def _price_element_text(card: Tag) -> str | None:
     return None
 
 
-def extract_promotion(card: Tag | None) -> Promotion | None:
+def extract_promotion(card: Tag | None, price_element: Tag | None = None) -> Promotion | None:
     """
     从商品卡片中提取主要优惠信息
 
     Args:
         card: BeautifulSoup 元素 (商品卡片 div/li)
+        price_element: 爬虫实际用于解析 price 的价格元素 (可选)
 
     Returns:
         减免最大的一条 Promotion; 无任何优惠文案时返回 None
@@ -180,10 +187,8 @@ def extract_promotion(card: Tag | None) -> Promotion | None:
 
     # 判断价格元素本身是否已展示 "券后X" (到手价元素): 若命中, 说明挂牌价元素
     # 展示的已是扣减后价格, 卡片上的减免券已计入, 下游不应二次减免。
-    price_el_text = _price_element_text(card)
-    price_el_is_after_coupon = (
-        price_el_text is not None and _AFTER_COUPON.search(price_el_text) is not None
-    )
+    price_el_text = _price_element_text(card, price_element)
+    price_el_is_after_coupon = price_el_text is not None and _AFTER_COUPON.search(price_el_text) is not None
 
     candidates: list[Promotion] = []
 

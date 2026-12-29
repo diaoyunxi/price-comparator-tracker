@@ -132,7 +132,7 @@ class PddScraper(BaseScraper):
                 shop = shop_el.get_text(strip=True) if shop_el else "拼多多商家"
 
                 # Issue #180: 提取页面可见优惠文案
-                coupon = extract_promotion(el)
+                coupon = extract_promotion(el, price_el)
                 products.append(
                     Product(
                         platform=self.platform,
