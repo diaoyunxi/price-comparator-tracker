@@ -53,6 +53,9 @@ def generate() -> dict:
                 "median_price": s.median_price,
                 "avg_sales": s.avg_sales,
                 "avg_rating": s.avg_rating,
+                "avg_final_price": s.avg_final_price,
+                "min_final_price": s.min_final_price,
+                "max_final_price": s.max_final_price,
             }
             for s in platform_stats(cleaned, cfg.platforms)
         ],
@@ -70,6 +73,12 @@ def generate() -> dict:
         "most_expensive": gap_info["most_expensive"].to_dict() if gap_info["most_expensive"] else None,
         "price_gap": gap_info["price_gap"],
         "price_gap_ratio": gap_info["price_gap_ratio"],
+        "cheapest_final": gap_info["cheapest_final"].to_dict() if gap_info["cheapest_final"] else None,
+        "most_expensive_final": gap_info["most_expensive_final"].to_dict()
+        if gap_info["most_expensive_final"]
+        else None,
+        "final_price_gap": gap_info["final_price_gap"],
+        "final_price_gap_ratio": gap_info["final_price_gap_ratio"],
         "total": len(cleaned),
     }
 
