@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import replace
 
 from core.models import Product, Promotion
 
@@ -128,8 +129,6 @@ def clean_title(title: str) -> str:
     return s
 
 
-
-
 # ---------------------------------------------------------------------------
 # 满减候选解析 (与 scrapers/promo.py 文案模式保持一致)
 # ---------------------------------------------------------------------------
@@ -140,11 +139,11 @@ _FULL_REDUCTION = re.compile(
 )
 # 京券 / 平台券 / 红包 / 优惠券 带金额
 _VOUCHER_AMOUNT = re.compile(
-    r"(?:京券|平台券|红包|优惠券)\s*[¥￥]?(\d+(?:\.\d+)?)\s*元?",
+    r"(?:京券|平台券|红包|优惠券)\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*元?",
     re.IGNORECASE,
 )
 # 立减文案
-_DIRECT_REDUCTION = re.compile(r"立减\s*[¥￥]?(\d+(?:\.\d+)?)\s*元?", re.IGNORECASE)
+_DIRECT_REDUCTION = re.compile(r"立减\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*元?", re.IGNORECASE)
 
 
 def _eligible_candidates(p: Product) -> list[Promotion]:
@@ -177,20 +176,24 @@ def _eligible_candidates(p: Product) -> list[Promotion]:
             out.append(c)
 
     def _qualifying_discount(c: Promotion) -> Promotion:
-        """门槛未达则剔除; 重复规则 (每X减Y) 按次数放大 discount"""
+        """门槛未达则剔除; 重复规则 (每X减Y) 按次数放大 discount
+
+        返回核算后的新对象, 不修改 p.coupon / 附属候选原对象, 避免把
+        商品上展示的原始优惠金额改写后写入数据库或前端。
+        """
         if c.discount <= 0:
-            return c
+            return replace(c)
         if c.min_spend > 0 and p.price < c.min_spend:
-            c.discount = 0.0  # 标记不可用
-            return c
+            return replace(c, discount=0.0)  # 标记不可用
         if c.repeat and c.min_spend > 0:
-            repeats = int(p.price // c.min_spend)
-            c.discount = min(repeats * c.discount, p.price)
-        return c
+            # 除法 + 容差, 避免浮点 // 在小数门槛上少算一次
+            repeats = math.floor(p.price / c.min_spend + 1e-9)
+            return replace(c, discount=min(repeats * c.discount, p.price))
+        return replace(c)
 
     _add(_qualifying_discount(p.coupon))
     for c in _parse_other_candidates(p):
-        _add(c)
+        _add(_qualifying_discount(c))
     _add(_qualifying_discount(_hint_candidate(p)))
     return [c for c in out if c.discount > 0]
 
