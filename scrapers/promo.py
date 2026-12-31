@@ -83,6 +83,12 @@ _NON_RENDERED = (
 _SKIP_TAGS = ("script", "style", "noscript")
 
 
+def _is_price_container(node: Tag) -> bool:
+    """节点自身是否为价格容器 (class 中含 price), 用于限定父级标签关联范围"""
+    classes = node.get("class", [])
+    return any("price" in str(c).lower() for c in classes)
+
+
 def _is_visible(node: Tag) -> bool:
     """判断节点是否可见 (非 display:none, 非 hidden 属性/class)"""
     if node.has_attr("hidden"):
@@ -152,7 +158,18 @@ def _price_element_text(card: Tag, price_element: Tag | None = None) -> str | No
     调用方未传入时退回按选择器查找。未找到价格元素时返回 None。
     """
     if price_element is not None:
-        return _clean_text(price_element)
+        text = _clean_text(price_element)
+        if text and _AFTER_COUPON.search(text):
+            return text
+        # 爬虫有时取的是价格容器里的数字子元素 (<i>/<strong>), 而 "券后" 标签在
+        # 父容器上。仅当父级本身是价格容器、文本同时含 "券后X" 且包含该元素金额
+        # 文本时, 才认定二者属于同一价格模块, 避免把卡片别处的券后文案误关联过来。
+        parent = price_element.parent
+        if isinstance(parent, Tag) and text and _is_price_container(parent):
+            parent_text = _clean_text(parent)
+            if text in parent_text and _AFTER_COUPON.search(parent_text):
+                return parent_text
+        return text
     for sel in _PRICE_ELEMENT_SELECTORS:
         el = card.select_one(sel)
         if el is not None:

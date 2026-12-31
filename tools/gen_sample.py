@@ -28,6 +28,11 @@ def generate() -> dict:
     """生成示例结果"""
     raw = json.loads(SAMPLE_PRODUCTS.read_text(encoding="utf-8"))
     keyword = raw["keyword"]
+    # 示例原始数据没有 fetched_at; 用 generated_at 兜底, 保证生成的 sample_result.json
+    # 稳定可复现 (否则 Product.from_dict 每次都取当前时间, 刷新产物会产生无意义 diff)
+    default_fetched_at = raw.get("generated_at") or ""
+    for item in raw["products"]:
+        item.setdefault("fetched_at", default_fetched_at)
     products = [Product.from_dict(p) for p in raw["products"]]
 
     cleaned, stats = clean_products(products)

@@ -93,6 +93,24 @@ def test_decimal_min_spend_repeat_count():
     apply_final_price(p)
     assert round(p.final_price, 4) == 0.5
 
+    # 评审评论中的具体金额: 299.7 / 99.9 应算 3 次, 而非浮点 // 得到的 2 次
+    q = Product(
+        platform="jd",
+        title="t",
+        price=299.7,
+        coupon=Promotion(
+            type="full_reduction",
+            name="每99.9减1",
+            discount=1.0,
+            source="page",
+            detail="每99.9减1",
+            min_spend=99.9,
+            repeat=True,
+        ),
+    )
+    apply_final_price(q)
+    assert round(q.final_price, 4) == 296.7
+
 
 # ---------------------------------------------------------------------------
 # 价格元素口径
@@ -184,8 +202,28 @@ def test_native_hidden_attribute_is_ignored():
 
 
 def test_hidden_card_root_returns_no_promotion():
-    card = _soup("<div class='item' hidden><span>优惠券50元</span></div>")
+    """直接把隐藏卡片作为根节点传入, 才能覆盖 _clean_text 的根可见性检查。"""
+    card = _soup("<div class='item' hidden>优惠券50元</div>").select_one("div.item")
+    assert card is not None and card.has_attr("hidden")
     assert extract_promotion(card) is None
+
+
+def test_jd_pc_parser_keeps_after_coupon_label_on_parent():
+    """京东 PC 卡片: 价格数字在 <i>, '券后' 标签在 .p-price 容器上, 不应二次减券。"""
+    html = (
+        "<html><head><meta charset='utf-8'><title>京东 PC 搜索</title></head><body>"
+        "<li class='gl-item'>"
+        "<div class='p-name'><em>测试商品标题很长很长</em></div>"
+        "<div class='p-price'>券后 <i>80</i></div><span>优惠券20元</span>"
+        "</li>" + "<div class='placeholder'>" + "x" * 240 + "</div>" + "</body></html>"
+    )
+    products = JDScraper()._parse_pc(html, "蓝牙耳机", 10)
+    assert len(products) == 1
+    p = products[0]
+    assert p.price == 80.0
+    assert p.coupon is not None and p.coupon.discount == 20.0
+    apply_final_price(p)
+    assert p.final_price == 80.0
 
 
 # ---------------------------------------------------------------------------
@@ -197,5 +235,20 @@ def test_sample_result_exposes_dual_price_fields():
     assert "most_expensive_final" in result
     assert "final_price_gap" in result
     assert "final_price_gap_ratio" in result
+    assert all("avg_final_price" in s for s in result["platform_stats"])
+    assert all("coupon" in p and "final_price" in p for p in result["products"])
+
+
+def test_api_sample_serves_dual_price_fields():
+    """/api/sample 直接读 checked-in sample_result.json, 需确认它已被刷新。"""
+    import asyncio
+
+    from main import api_sample
+
+    served = asyncio.run(api_sample())
+    assert isinstance(served, dict) and "error" not in served
+    result = served["result"]
+    assert "cheapest_final" in result
+    assert "final_price_gap" in result
     assert all("avg_final_price" in s for s in result["platform_stats"])
     assert all("coupon" in p and "final_price" in p for p in result["products"])
