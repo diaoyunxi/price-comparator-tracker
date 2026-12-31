@@ -149,6 +149,24 @@ def test_taobao_parser_passes_its_price_element():
     assert p.final_price == 80.0
 
 
+def test_jd_pc_parent_coupon_label_belongs_to_another_amount():
+    """父容器里 "券后90" 属于另一个金额, 取价 100 时不应判为 already_applied。"""
+    html = (
+        "<html><head><meta charset='utf-8'><title>京东 PC 搜索</title></head><body>"
+        "<li class='gl-item'>"
+        "<div class='p-name'><em>测试商品标题很长很长</em></div>"
+        "<div class='p-price'>100 券后90 <i>100</i></div><span>优惠券20元</span>"
+        "</li>" + "<div class='placeholder'>" + "x" * 240 + "</div>" + "</body></html>"
+    )
+    products = JDScraper()._parse_pc(html, "蓝牙耳机", 10)
+    assert len(products) == 1
+    p = products[0]
+    assert p.price == 100.0
+    assert "already_applied" not in (p.coupon.detail if p.coupon else "")
+    apply_final_price(p)
+    assert p.final_price == 80.0  # 20 元券优于券后提示 90
+
+
 def test_jd_price_element_after_coupon_no_double_subtract():
     """京东价格元素本身是 '券后80' 时, 20 元券不应二次减免。"""
     html = (

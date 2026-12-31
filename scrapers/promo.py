@@ -42,6 +42,8 @@ _FULL_REDUCTION = re.compile(
 
 # "券后 ¥xx.xx" / "券后xx.xx"
 _AFTER_COUPON = re.compile(r"券后\s*¥?\s*(\d+(?:\.\d+)?)")
+# 价格元素中的金额文本 (用于核对父容器 "券后X" 是否属于该元素)
+_AMOUNT_TEXT = re.compile(r"\d+(?:\.\d+)?")
 
 # 价格元素选择器 (与 jd/taobao/pdd 爬虫的价格选择器一致): 命中元素的文本若含
 # "券后X", 说明该价格元素展示的已是到手价 (而非挂牌价), 卡片上的减免券已计入,
@@ -162,13 +164,17 @@ def _price_element_text(card: Tag, price_element: Tag | None = None) -> str | No
         if text and _AFTER_COUPON.search(text):
             return text
         # 爬虫有时取的是价格容器里的数字子元素 (<i>/<strong>), 而 "券后" 标签在
-        # 父容器上。仅当父级本身是价格容器、文本同时含 "券后X" 且包含该元素金额
-        # 文本时, 才认定二者属于同一价格模块, 避免把卡片别处的券后文案误关联过来。
+        # 父容器上。仅当父级是价格容器、其 "券后X" 的金额与子元素金额一致时,
+        # 才认定标签属于这次取价, 避免把容器里另一个金额的券后文案误关联过来
+        # (如 "100 券后90" 却取到 100, 该价格元素并非券后价)。
         parent = price_element.parent
         if isinstance(parent, Tag) and text and _is_price_container(parent):
             parent_text = _clean_text(parent)
-            if text in parent_text and _AFTER_COUPON.search(parent_text):
-                return parent_text
+            coupon_match = _AFTER_COUPON.search(parent_text)
+            if coupon_match and text in parent_text:
+                amounts = _AMOUNT_TEXT.findall(text)
+                if any(abs(float(coupon_match.group(1)) - float(a)) < 1e-6 for a in amounts):
+                    return parent_text
         return text
     for sel in _PRICE_ELEMENT_SELECTORS:
         el = card.select_one(sel)
