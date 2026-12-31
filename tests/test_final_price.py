@@ -209,9 +209,7 @@ class TestExtractPromotion:
 
     def test_hidden_class_coupon_ignored(self):
         card = self._soup(
-            "<div class='item'><span>100</span>"
-            "<span class='hidden'>红包30元</span>"
-            "<span>京券5元</span></div>"
+            "<div class='item'><span>100</span><span class='hidden'>红包30元</span><span>京券5元</span></div>"
         )
         result = extract_promotion(card)
         assert result is not None
@@ -259,9 +257,7 @@ class TestExtractPromotion:
 
     def test_subsidy_hint_combined_with_coupon_end_to_end(self):
         """评审场景: 100 元卡片 '百亿补贴 券后90 优惠券20元' → 到手价应为 80 (券结果优于 hint)"""
-        card = self._soup(
-            "<div class='item'><span>百亿补贴</span><span>券后90</span><span>优惠券20元</span></div>"
-        )
+        card = self._soup("<div class='item'><span>百亿补贴</span><span>券后90</span><span>优惠券20元</span></div>")
         promo = extract_promotion(card)
         assert promo is not None
         assert promo.discount == 20.0  # 主优惠为 20 元券
@@ -274,9 +270,7 @@ class TestExtractPromotion:
         该 20 元券已计入 80, 不应再二次减免 → final_price 应为 80 而非 60。"""
         from core.dedup import parse_price
 
-        card = self._soup(
-            "<div class='item'><span class='price'>券后80.00</span><span>优惠券20元</span></div>"
-        )
+        card = self._soup("<div class='item'><span class='price'>券后80.00</span><span>优惠券20元</span></div>")
         price = parse_price(card.select_one(".price").get_text())
         assert price == 80.0
         promo = extract_promotion(card)
@@ -290,9 +284,7 @@ class TestExtractPromotion:
         """对照: 真挂牌价 100 + 优惠券20元 (无券后元素) → 80, 二次减免仍生效"""
         from core.dedup import parse_price
 
-        card = self._soup(
-            "<div class='item'><span class='price'>100.00</span><span>优惠券20元</span></div>"
-        )
+        card = self._soup("<div class='item'><span class='price'>100.00</span><span>优惠券20元</span></div>")
         price = parse_price(card.select_one(".price").get_text())
         assert price == 100.0
         promo = extract_promotion(card)

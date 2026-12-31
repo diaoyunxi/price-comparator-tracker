@@ -21,8 +21,6 @@ def _norm_title(s: str) -> str:
     return s.lower()
 
 
-
-
 @dataclass
 class Promotion:
     """一条优惠信息 (优惠券 / 红包 / 满减 / 会员价)"""
@@ -34,6 +32,7 @@ class Promotion:
     detail: str = ""  # 原始文案 (用于审计与 tooltip)
     min_spend: float = 0.0  # 满减门槛 (满X减Y 中的 X), 0 表示无门槛 (非满减类型)
     repeat: bool = False  # 是否为"每X减Y"重复规则 (每满 min_spend 减 discount)
+
 
 @dataclass
 class Product:

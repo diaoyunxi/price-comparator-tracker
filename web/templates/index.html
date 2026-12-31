@@ -193,6 +193,10 @@
     const PLATFORM_COLORS = {
         jd: '#FF6B6B', taobao: '#FF8C00', pdd: '#E62E2E', mock: '#8b5cf6'
     };
+    // platform_stats 返回的是中文平台名, 这里反查标识用于渲染平台标签
+    const PLATFORM_CODES = Object.fromEntries(
+        Object.entries(PLATFORM_NAMES).map(([code, name]) => [name, code])
+    );
 
     function fmtPrice(p) {
         if (p === null || p === undefined || p < 0) return '<span style="color:var(--text-muted)">N/A</span>';
@@ -249,7 +253,7 @@
             const finalAvg = (s.avg_final_price > 0) ? `¥${s.avg_final_price.toFixed(2)}` : '<span style="color:var(--text-muted)">N/A</span>';
             return `
             <tr>
-                <td>${platformTag(PLATFORM_NAMES[s.platform] ? s.platform : 'mock')}</td>
+                <td>${platformTag(PLATFORM_NAMES[s.platform] ? s.platform : (PLATFORM_CODES[s.platform] || 'mock'))}</td>
                 <td>${s.count}</td>
                 <td class="price low">¥${s.min_price.toFixed(2)}</td>
                 <td class="price">¥${s.avg_price.toFixed(2)}</td>

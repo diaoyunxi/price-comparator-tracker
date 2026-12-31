@@ -25,7 +25,10 @@
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300056789012",
       "image_url": "",
       "sku_id": "300056789012",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "taobao",
@@ -37,7 +40,10 @@
       "url": "https://item.taobao.com/item.htm?id=200056789012",
       "image_url": "",
       "sku_id": "200056789012",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "jd",
@@ -49,7 +55,10 @@
       "url": "https://item.m.jd.com/product/100056789012.html",
       "image_url": "",
       "sku_id": "100056789012",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "pdd",
@@ -61,7 +70,10 @@
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300034567890",
       "image_url": "",
       "sku_id": "300034567890",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "jd",
@@ -73,7 +85,10 @@
       "url": "https://item.m.jd.com/product/100067890123.html",
       "image_url": "",
       "sku_id": "100067890123",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "pdd",
@@ -85,7 +100,10 @@
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300045678901",
       "image_url": "",
       "sku_id": "300045678901",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "taobao",
@@ -97,7 +115,10 @@
       "url": "https://item.taobao.com/item.htm?id=200045678901",
       "image_url": "",
       "sku_id": "200045678901",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "jd",
@@ -109,7 +130,10 @@
       "url": "https://item.m.jd.com/product/100034567890.html",
       "image_url": "",
       "sku_id": "100034567890",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "pdd",
@@ -121,7 +145,10 @@
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300012345678",
       "image_url": "",
       "sku_id": "300012345678",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "taobao",
@@ -133,7 +160,10 @@
       "url": "https://item.taobao.com/item.htm?id=200012345678",
       "image_url": "",
       "sku_id": "200012345678",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "jd",
@@ -145,7 +175,10 @@
       "url": "https://item.m.jd.com/product/100012345678.html",
       "image_url": "",
       "sku_id": "100012345678",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "pdd",
@@ -157,7 +190,10 @@
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300067890123",
       "image_url": "",
       "sku_id": "300067890123",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "pdd",
@@ -169,7 +205,10 @@
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300023456789",
       "image_url": "",
       "sku_id": "300023456789",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "taobao",
@@ -181,7 +220,10 @@
       "url": "https://item.taobao.com/item.htm?id=200023456789",
       "image_url": "",
       "sku_id": "200023456789",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "jd",
@@ -193,7 +235,10 @@
       "url": "https://item.m.jd.com/product/100023456789.html",
       "image_url": "",
       "sku_id": "100023456789",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "taobao",
@@ -205,7 +250,10 @@
       "url": "https://item.taobao.com/item.htm?id=200067890123",
       "image_url": "",
       "sku_id": "200067890123",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "taobao",
@@ -217,7 +265,10 @@
       "url": "https://item.taobao.com/item.htm?id=200034567890",
       "image_url": "",
       "sku_id": "200034567890",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     },
     {
       "platform": "jd",
@@ -229,7 +280,10 @@
       "url": "https://item.m.jd.com/product/100045678901.html",
       "image_url": "",
       "sku_id": "100045678901",
-      "fetched_at": "2026-07-07T13:31:21"
+      "coupon": null,
+      "final_price": -1.0,
+      "coupon_rate": 0.0,
+      "fetched_at": "2026-07-07T10:00:00"
     }
   ],
   "platform_stats": [
@@ -241,7 +295,10 @@
       "max_price": 289.0,
       "median_price": 154.0,
       "avg_sales": 55666,
-      "avg_rating": 4.67
+      "avg_rating": 4.67,
+      "avg_final_price": -1.0,
+      "min_final_price": -1.0,
+      "max_final_price": -1.0
     },
     {
       "platform": "淘宝",
@@ -251,7 +308,10 @@
       "max_price": 1299.0,
       "median_price": 249.0,
       "avg_sales": 22833,
-      "avg_rating": 4.83
+      "avg_rating": 4.83,
+      "avg_final_price": -1.0,
+      "min_final_price": -1.0,
+      "max_final_price": -1.0
     },
     {
       "platform": "京东",
@@ -261,7 +321,10 @@
       "max_price": 1599.0,
       "median_price": 179.0,
       "avg_sales": 19583,
-      "avg_rating": 4.8
+      "avg_rating": 4.8,
+      "avg_final_price": -1.0,
+      "min_final_price": -1.0,
+      "max_final_price": -1.0
     }
   ],
   "recommendations": [
@@ -279,7 +342,10 @@
         "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300012345678",
         "image_url": "",
         "sku_id": "300012345678",
-        "fetched_at": "2026-07-07T13:31:21"
+        "coupon": null,
+        "final_price": -1.0,
+        "coupon_rate": 0.0,
+        "fetched_at": "2026-07-07T10:00:00"
       }
     },
     {
@@ -296,7 +362,10 @@
         "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300056789012",
         "image_url": "",
         "sku_id": "300056789012",
-        "fetched_at": "2026-07-07T13:31:21"
+        "coupon": null,
+        "final_price": -1.0,
+        "coupon_rate": 0.0,
+        "fetched_at": "2026-07-07T10:00:00"
       }
     },
     {
@@ -313,7 +382,10 @@
         "url": "https://item.taobao.com/item.htm?id=200056789012",
         "image_url": "",
         "sku_id": "200056789012",
-        "fetched_at": "2026-07-07T13:31:21"
+        "coupon": null,
+        "final_price": -1.0,
+        "coupon_rate": 0.0,
+        "fetched_at": "2026-07-07T10:00:00"
       }
     },
     {
@@ -330,7 +402,10 @@
         "url": "https://item.m.jd.com/product/100012345678.html",
         "image_url": "",
         "sku_id": "100012345678",
-        "fetched_at": "2026-07-07T13:31:21"
+        "coupon": null,
+        "final_price": -1.0,
+        "coupon_rate": 0.0,
+        "fetched_at": "2026-07-07T10:00:00"
       }
     },
     {
@@ -347,7 +422,10 @@
         "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300034567890",
         "image_url": "",
         "sku_id": "300034567890",
-        "fetched_at": "2026-07-07T13:31:21"
+        "coupon": null,
+        "final_price": -1.0,
+        "coupon_rate": 0.0,
+        "fetched_at": "2026-07-07T10:00:00"
       }
     }
   ],
@@ -356,199 +434,235 @@
       "platform": "pdd",
       "title": "魅族 蓝牙耳机 T 定制版",
       "price": 69.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 94500,
       "shop": "魅族数码专营",
       "shop_rating": 4.5,
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300056789012",
       "image_url": "",
-      "url_hash": "612af837a12a"
+      "url_hash": "c0fd340fa6071748"
     },
     {
       "platform": "taobao",
       "title": "绿联 蓝牙耳机 二代 12+256",
       "price": 79.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 56800,
       "shop": "绿联旗舰店",
       "shop_rating": 4.7,
       "url": "https://item.taobao.com/item.htm?id=200056789012",
       "image_url": "",
-      "url_hash": "693661387183"
+      "url_hash": "404dbed52daff7e0"
     },
     {
       "platform": "jd",
       "title": "漫步者 蓝牙耳机 标准版 蓝牙5.3",
       "price": 89.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 45200,
       "shop": "漫步者旗舰店",
       "shop_rating": 4.7,
       "url": "https://item.m.jd.com/product/100056789012.html",
       "image_url": "",
-      "url_hash": "c35dfa857d1e"
+      "url_hash": "3244f627535611b0"
     },
     {
       "platform": "pdd",
       "title": "realme 蓝牙耳机 青春版 64G",
       "price": 99.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 67800,
       "shop": "realme官方",
       "shop_rating": 4.6,
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300034567890",
       "image_url": "",
-      "url_hash": "7850a4092de9"
+      "url_hash": "d105befdd4e5e2e1"
     },
     {
       "platform": "jd",
       "title": "倍思 蓝牙耳机 Ultra USB3.0",
       "price": 119.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 12300,
       "shop": "倍思官方店",
       "shop_rating": 4.6,
       "url": "https://item.m.jd.com/product/100067890123.html",
       "image_url": "",
-      "url_hash": "fad24c931da0"
+      "url_hash": "01ca72fcaa4178db"
     },
     {
       "platform": "pdd",
       "title": "JBL 蓝牙耳机 S 限量版",
       "price": 139.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 22300,
       "shop": "JBL百亿补贴",
       "shop_rating": 4.7,
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300045678901",
       "image_url": "",
-      "url_hash": "88d34bc398f2"
+      "url_hash": "94f2fc198afcf668"
     },
     {
       "platform": "taobao",
       "title": "Anker 蓝牙耳机 青春版 8+128",
       "price": 149.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 18500,
       "shop": "Anker数码专营店",
       "shop_rating": 4.8,
       "url": "https://item.taobao.com/item.htm?id=200045678901",
       "image_url": "",
-      "url_hash": "a0c5d47e9413"
+      "url_hash": "1fd1eda7738efe40"
     },
     {
       "platform": "jd",
       "title": "JBL 蓝牙耳机 青春版 64G",
       "price": 159.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 9800,
       "shop": "JBL京东自营店",
       "shop_rating": 4.8,
       "url": "https://item.m.jd.com/product/100034567890.html",
       "image_url": "",
-      "url_hash": "d644b7baa60a"
+      "url_hash": "16790cfda61da5ae"
     },
     {
       "platform": "pdd",
       "title": "小米 蓝牙耳机 旗舰版 256G",
       "price": 169.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 88200,
       "shop": "百亿补贴数码",
       "shop_rating": 4.7,
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300012345678",
       "image_url": "",
-      "url_hash": "8e397b8d09f6"
+      "url_hash": "d1dd07ce127bcab3"
     },
     {
       "platform": "taobao",
       "title": "小米 蓝牙耳机 旗舰版 256G",
       "price": 189.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 31200,
       "shop": "小米官方旗舰店",
       "shop_rating": 4.8,
       "url": "https://item.taobao.com/item.htm?id=200012345678",
       "image_url": "",
-      "url_hash": "83ed95c9cd2d"
+      "url_hash": "87fe0bc73975e609"
     },
     {
       "platform": "jd",
       "title": "小米 蓝牙耳机 旗舰版 256G",
       "price": 199.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 25800,
       "shop": "小米官方旗舰店",
       "shop_rating": 4.9,
       "url": "https://item.m.jd.com/product/100012345678.html",
       "image_url": "",
-      "url_hash": "0d7d27958ec1"
+      "url_hash": "329cdfd72cc5adcd"
     },
     {
       "platform": "pdd",
       "title": "一加 蓝牙耳机 X 2024款",
       "price": 199.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 15600,
       "shop": "一加官方店",
       "shop_rating": 4.7,
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300067890123",
       "image_url": "",
-      "url_hash": "9f55a87d379f"
+      "url_hash": "696ca90b43c19f38"
     },
     {
       "platform": "pdd",
       "title": "华为 蓝牙耳机 Pro 128G",
       "price": 289.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 45600,
       "shop": "华为品牌馆",
       "shop_rating": 4.8,
       "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300023456789",
       "image_url": "",
-      "url_hash": "7227d0ccfce1"
+      "url_hash": "5d8a107fdf176739"
     },
     {
       "platform": "taobao",
       "title": "华为 蓝牙耳机 Pro 128G",
       "price": 309.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 22800,
       "shop": "华为天猫旗舰店",
       "shop_rating": 4.9,
       "url": "https://item.taobao.com/item.htm?id=200023456789",
       "image_url": "",
-      "url_hash": "9c0db6285229"
+      "url_hash": "1f19a6d336d47b5b"
     },
     {
       "platform": "jd",
       "title": "华为 蓝牙耳机 Pro 128G",
       "price": 329.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 18200,
       "shop": "华为自营旗舰店",
       "shop_rating": 4.9,
       "url": "https://item.m.jd.com/product/100023456789.html",
       "image_url": "",
-      "url_hash": "80e7d51ac8f9"
+      "url_hash": "e6f57667892f4395"
     },
     {
       "platform": "taobao",
       "title": "索尼 蓝牙耳机 三代 16+512",
       "price": 899.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 4200,
       "shop": "索尼官方旗舰店",
       "shop_rating": 4.9,
       "url": "https://item.taobao.com/item.htm?id=200067890123",
       "image_url": "",
-      "url_hash": "957cf3e692e2"
+      "url_hash": "aaec0ed82ff19ce7"
     },
     {
       "platform": "taobao",
       "title": "Bose 蓝牙耳机 Plus 1T",
       "price": 1299.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 3500,
       "shop": "Bose官方店",
       "shop_rating": 4.9,
       "url": "https://item.taobao.com/item.htm?id=200034567890",
       "image_url": "",
-      "url_hash": "1c349657736d"
+      "url_hash": "47c2a9d2d4127185"
     },
     {
       "platform": "jd",
       "title": "苹果 蓝牙耳机 Max 512G",
       "price": 1599.0,
+      "coupon": "",
+      "final_price": -1.0,
       "sales": 6200,
       "shop": "Apple官方旗舰店",
       "shop_rating": 4.9,
       "url": "https://item.m.jd.com/product/100045678901.html",
       "image_url": "",
-      "url_hash": "37afc1ec2302"
+      "url_hash": "d25d37d428179fb4"
     }
   ],
   "cheapest": {
@@ -561,7 +675,10 @@
     "url": "https://mobile.yangkeduo.com/goods.html?goods_id=300056789012",
     "image_url": "",
     "sku_id": "300056789012",
-    "fetched_at": "2026-07-07T13:31:21"
+    "coupon": null,
+    "final_price": -1.0,
+    "coupon_rate": 0.0,
+    "fetched_at": "2026-07-07T10:00:00"
   },
   "most_expensive": {
     "platform": "jd",
@@ -573,9 +690,16 @@
     "url": "https://item.m.jd.com/product/100045678901.html",
     "image_url": "",
     "sku_id": "100045678901",
-    "fetched_at": "2026-07-07T13:31:21"
+    "coupon": null,
+    "final_price": -1.0,
+    "coupon_rate": 0.0,
+    "fetched_at": "2026-07-07T10:00:00"
   },
   "price_gap": 1530.0,
   "price_gap_ratio": 2217.39,
+  "cheapest_final": null,
+  "most_expensive_final": null,
+  "final_price_gap": 0.0,
+  "final_price_gap_ratio": 0.0,
   "total": 18
 }
