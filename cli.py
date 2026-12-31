@@ -164,18 +164,23 @@ def cmd_search(args: argparse.Namespace) -> int:
     if show_n > 0:
         rows = []
         for p in result.products[:show_n]:
+            # Issue #180: 优惠文案列 (有券显示文案, 无券显示 "-")
+            coupon_text = p.coupon.name if p.coupon else "-"
+            final_price_text = f"¥{p.final_price:.2f}" if p.final_price > 0 else "N/A"
             rows.append(
                 [
                     _platform_name(p.platform),
                     p.title[:TITLE_TRUNCATE_LENGTH_LIST] + ("..." if len(p.title) > TITLE_TRUNCATE_LENGTH_LIST else ""),
                     f"¥{p.price:.2f}" if p.price > 0 else "N/A",
+                    coupon_text,
+                    final_price_text,
                     f"{p.sales:,}" if p.sales >= 0 else "N/A",
                     p.shop[:18],
                     f"{p.shop_rating:.1f}" if p.shop_rating >= 0 else "N/A",
                 ]
             )
         _render_table(
-            ["平台", "商品标题", "价格", "销量", "店铺", "评分"],
+            ["平台", "商品标题", "挂牌价", "优惠", "到手价", "销量", "店铺", "评分"],
             rows,
             title=f"商品横向对比 (按价格升序, 共 {len(result.products)} 条, 显示前 {show_n})",
         )
@@ -191,22 +196,23 @@ def cmd_search(args: argparse.Namespace) -> int:
                 f"¥{s.avg_price:.2f}",
                 f"¥{s.min_price:.2f}",
                 f"¥{s.max_price:.2f}",
+                f"¥{s.avg_final_price:.2f}" if s.avg_final_price > 0 else "N/A",
                 f"{s.avg_sales:,}",
                 f"{s.avg_rating:.2f}",
             ]
             for s in result.platform_stats
         ]
         _render_table(
-            ["平台", "条数", "均价", "最低", "最高", "均销量", "均评分"],
+            ["平台", "条数", "挂牌均价", "挂牌最低", "挂牌最高", "到手均价", "均销量", "均评分"],
             rows,
-            title="平台统计对比",
+            title="平台统计对比 (双口径: 挂牌价 + 到手价)",
         )
 
     # ------------------------------------------------------------------
     # 5. 价差信息
     # ------------------------------------------------------------------
     if result.cheapest and result.most_expensive:
-        print("\n价差分析:")
+        print("\n价差分析 (挂牌价):")
         print(
             f"  最便宜: [{_platform_name(result.cheapest.platform)}] "
             f"{result.cheapest.title[:30]} ¥{result.cheapest.price:.2f}"
@@ -217,6 +223,19 @@ def cmd_search(args: argparse.Namespace) -> int:
         )
         print(f"  价差:   ¥{result.price_gap:.2f} ({result.price_gap_ratio:.1f}%)")
 
+    # Issue #180: 到手价口径价差分析 (仅当有到手价数据时显示)
+    if result.cheapest_final and result.most_expensive_final:
+        print("\n价差分析 (到手价, 含可见优惠):")
+        print(
+            f"  最便宜: [{_platform_name(result.cheapest_final.platform)}] "
+            f"{result.cheapest_final.title[:30]} ¥{result.cheapest_final.final_price:.2f}"
+        )
+        print(
+            f"  最贵:   [{_platform_name(result.most_expensive_final.platform)}] "
+            f"{result.most_expensive_final.title[:30]} ¥{result.most_expensive_final.final_price:.2f}"
+        )
+        print(f"  价差:   ¥{result.final_price_gap:.2f} ({result.final_price_gap_ratio:.1f}%)")
+
     # ------------------------------------------------------------------
     # 6. 性价比推荐
     # ------------------------------------------------------------------
@@ -224,6 +243,8 @@ def cmd_search(args: argparse.Namespace) -> int:
         rows = []
         for rec in result.recommendations:
             p = rec.product
+            # Issue #180: 追加到手价列
+            final_price_col = f"¥{p.final_price:.2f}" if p.final_price > 0 else "-"
             rows.append(
                 [
                     f"#{rec.rank}",
@@ -231,13 +252,14 @@ def cmd_search(args: argparse.Namespace) -> int:
                     p.title[:TITLE_TRUNCATE_LENGTH_RECOMMEND]
                     + ("..." if len(p.title) > TITLE_TRUNCATE_LENGTH_RECOMMEND else ""),
                     f"¥{p.price:.2f}" if p.price > 0 else "N/A",
+                    final_price_col,
                     f"{p.sales:,}" if p.sales >= 0 else "N/A",
                     f"{rec.score:.1f}",
                     rec.reason,
                 ]
             )
         _render_table(
-            ["排名", "平台", "商品", "价格", "销量", "综合分", "推荐理由"],
+            ["排名", "平台", "商品", "挂牌价", "到手价", "销量", "综合分", "推荐理由"],
             rows,
             title="性价比推荐 Top N",
         )

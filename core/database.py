@@ -44,6 +44,11 @@ class Database:
         url_hash        TEXT    NOT NULL DEFAULT '',
         image_url       TEXT    NOT NULL DEFAULT '',
         sku_id          TEXT    NOT NULL DEFAULT '',
+        coupon_type     TEXT    NOT NULL DEFAULT '',
+        coupon_name     TEXT    NOT NULL DEFAULT '',
+        coupon_amount   REAL    NOT NULL DEFAULT 0,
+        final_price     REAL    NOT NULL DEFAULT -1,
+        coupon_rate     REAL    NOT NULL DEFAULT 0,
         fetched_at      TEXT    NOT NULL,
         fetched_date    TEXT    NOT NULL
     );
@@ -62,6 +67,15 @@ class Database:
         created_at      TEXT    NOT NULL
     );
     """
+
+    # 老库迁移: 检查并添加新列 (用 tuple 避免 RUF012 可变类属性问题)
+    _MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
+        ("coupon_type", "TEXT NOT NULL DEFAULT ''"),
+        ("coupon_name", "TEXT NOT NULL DEFAULT ''"),
+        ("coupon_amount", "REAL NOT NULL DEFAULT 0"),
+        ("final_price", "REAL NOT NULL DEFAULT -1"),
+        ("coupon_rate", "REAL NOT NULL DEFAULT 0"),
+    )
 
     def __init__(self, cfg: DBConfig | None = None) -> None:
         self.cfg = cfg or get_config().db
@@ -115,9 +129,26 @@ class Database:
             raise
 
     def _init_schema(self) -> None:
-        """初始化数据库 schema"""
+        """初始化数据库 schema (含老库列迁移)"""
         with self._conn() as conn:
             conn.executescript(self.SCHEMA)
+            # 老库迁移: 检查 products 表是否缺少新列, 缺则 ALTER TABLE ADD COLUMN
+            self._migrate_columns(conn)
+
+    def _migrate_columns(self, conn: sqlite3.Connection) -> None:
+        """为老数据库添加缺失的新列 (Issue #180)"""
+        try:
+            rows = conn.execute("PRAGMA table_info(products)").fetchall()
+            existing_cols = {r["name"] for r in rows}
+        except Exception:
+            return
+        for col_name, col_def in self._MIGRATION_COLUMNS:
+            if col_name not in existing_cols:
+                try:
+                    conn.execute(f"ALTER TABLE products ADD COLUMN {col_name} {col_def}")
+                    logger.info("迁移: 为 products 表添加列 %s", col_name)
+                except Exception as e:
+                    logger.warning("迁移: 添加列 %s 失败: %s", col_name, e)
 
     # ------------------------------------------------------------------
     # 写入
@@ -150,15 +181,20 @@ class Database:
                 p.url_hash,
                 p.image_url,
                 p.sku_id,
+                p.coupon.type if p.coupon else "",
+                p.coupon.name if p.coupon else "",
+                p.coupon.discount if p.coupon else 0.0,
+                p.final_price,
+                p.coupon_rate,
                 now.isoformat(timespec="seconds"),
                 date_str,
             )
             for p in products
         ]
-        # SQLite 默认 SQLITE_MAX_VARIABLE_NUMBER=999，每行 13 个绑定变量，
-        # 安全批次上限为 999//13=76 行；超出时分批 executemany 防止
+        # SQLite 默认 SQLITE_MAX_VARIABLE_NUMBER=999，每行 18 个绑定变量，
+        # 安全批次上限为 999//18=55 行；超出时分批 executemany 防止
         # "too many SQL variables" 错误
-        BATCH_SIZE = 76
+        BATCH_SIZE = 55
         total = 0
         with self._conn() as conn:
             with _lock:
@@ -167,8 +203,10 @@ class Database:
                     conn.executemany(
                         """INSERT INTO products
                            (keyword, platform, title, price, sales, shop, shop_rating,
-                            url, url_hash, image_url, sku_id, fetched_at, fetched_date)
-                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            url, url_hash, image_url, sku_id,
+                            coupon_type, coupon_name, coupon_amount, final_price, coupon_rate,
+                            fetched_at, fetched_date)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                         batch,
                     )
                     total += len(batch)
@@ -310,6 +348,29 @@ class Database:
     # ------------------------------------------------------------------
     @staticmethod
     def _row_to_product(row: sqlite3.Row) -> Product:
+        from core.models import Promotion
+
+        coupon = None
+        # 兼容老库: 新列可能不存在
+        try:
+            coupon_type = row["coupon_type"] or ""
+            coupon_name = row["coupon_name"] or ""
+            coupon_amount = row["coupon_amount"] or 0.0
+            final_price = row["final_price"] if "final_price" in row.keys() else -1.0
+            coupon_rate = row["coupon_rate"] if "coupon_rate" in row.keys() else 0.0
+            if coupon_type or coupon_amount > 0:
+                coupon = Promotion(
+                    type=coupon_type,
+                    name=coupon_name,
+                    discount=coupon_amount,
+                    source="db",
+                    detail=coupon_name,
+                )
+        except (IndexError, KeyError):
+            coupon = None
+            final_price = -1.0
+            coupon_rate = 0.0
+
         return Product(
             platform=row["platform"],
             title=row["title"],
@@ -320,6 +381,9 @@ class Database:
             url=row["url"],
             image_url=row["image_url"],
             sku_id=row["sku_id"],
+            coupon=coupon,
+            final_price=final_price,
+            coupon_rate=coupon_rate,
             fetched_at=row["fetched_at"],
         )
 

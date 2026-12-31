@@ -38,6 +38,8 @@ class AggregatedResult:
     采集编排最终结果
 
     包含完整链路产出: 原始统计 / 清洗后商品 / 平台对比 / 性价比推荐 / 价差信息
+    Issue #180: 新增到手价口径价差字段 (cheapest_final / most_expensive_final /
+    final_price_gap / final_price_gap_ratio)
     """
 
     keyword: str
@@ -54,11 +56,16 @@ class AggregatedResult:
     platform_stats: list[PlatformStats] = field(default_factory=list)
     # 性价比推荐
     recommendations: list[Recommendation] = field(default_factory=list)
-    # 价差信息
+    # 挂牌价口径价差信息
     cheapest: Product | None = None
     most_expensive: Product | None = None
     price_gap: float = 0.0
     price_gap_ratio: float = 0.0
+    # 到手价口径价差信息 (Issue #180; 无到手价数据时 cheapest_final=None)
+    cheapest_final: Product | None = None
+    most_expensive_final: Product | None = None
+    final_price_gap: float = 0.0
+    final_price_gap_ratio: float = 0.0
     # 总条数
     total: int = 0
 
@@ -185,6 +192,10 @@ def run_crawl(
         most_expensive=gap_info["most_expensive"],
         price_gap=gap_info["price_gap"],
         price_gap_ratio=gap_info["price_gap_ratio"],
+        cheapest_final=gap_info.get("cheapest_final"),
+        most_expensive_final=gap_info.get("most_expensive_final"),
+        final_price_gap=gap_info.get("final_price_gap", 0.0),
+        final_price_gap_ratio=gap_info.get("final_price_gap_ratio", 0.0),
         total=len(cleaned),
     )
     logger.info("==== 采集完成: 关键词=%s 入库=%d 推荐=%d 耗时=%.2fs ====", keyword, len(cleaned), len(recs), elapsed)

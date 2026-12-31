@@ -28,6 +28,11 @@ def generate() -> dict:
     """生成示例结果"""
     raw = json.loads(SAMPLE_PRODUCTS.read_text(encoding="utf-8"))
     keyword = raw["keyword"]
+    # 示例原始数据没有 fetched_at; 用 generated_at 兜底, 保证生成的 sample_result.json
+    # 稳定可复现 (否则 Product.from_dict 每次都取当前时间, 刷新产物会产生无意义 diff)
+    default_fetched_at = raw.get("generated_at") or ""
+    for item in raw["products"]:
+        item.setdefault("fetched_at", default_fetched_at)
     products = [Product.from_dict(p) for p in raw["products"]]
 
     cleaned, stats = clean_products(products)
@@ -53,6 +58,9 @@ def generate() -> dict:
                 "median_price": s.median_price,
                 "avg_sales": s.avg_sales,
                 "avg_rating": s.avg_rating,
+                "avg_final_price": s.avg_final_price,
+                "min_final_price": s.min_final_price,
+                "max_final_price": s.max_final_price,
             }
             for s in platform_stats(cleaned, cfg.platforms)
         ],
@@ -70,6 +78,12 @@ def generate() -> dict:
         "most_expensive": gap_info["most_expensive"].to_dict() if gap_info["most_expensive"] else None,
         "price_gap": gap_info["price_gap"],
         "price_gap_ratio": gap_info["price_gap_ratio"],
+        "cheapest_final": gap_info["cheapest_final"].to_dict() if gap_info["cheapest_final"] else None,
+        "most_expensive_final": gap_info["most_expensive_final"].to_dict()
+        if gap_info["most_expensive_final"]
+        else None,
+        "final_price_gap": gap_info["final_price_gap"],
+        "final_price_gap_ratio": gap_info["final_price_gap_ratio"],
         "total": len(cleaned),
     }
 
