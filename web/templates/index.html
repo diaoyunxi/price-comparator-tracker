@@ -99,6 +99,7 @@
                 平台横向对比
                 <span class="badge" id="platformBadge">-</span>
             </div>
+            <div id="mockNote" style="display:none;color:#F59E0B;font-size:13px;margin-bottom:10px;"></div>
             <table class="platform-table">
                 <thead>
                     <tr>
@@ -188,10 +189,10 @@
     // 工具函数
     // ============================================================
     const PLATFORM_NAMES = {
-        jd: '京东', taobao: '淘宝', pdd: '拼多多', mock: '模拟'
+        jd: '京东', taobao: '淘宝', pdd: '拼多多', suning: '苏宁易购', mock: '模拟'
     };
     const PLATFORM_COLORS = {
-        jd: '#FF6B6B', taobao: '#FF8C00', pdd: '#E62E2E', mock: '#8b5cf6'
+        jd: '#FF6B6B', taobao: '#FF8C00', pdd: '#E62E2E', suning: '#F59E0B', mock: '#8b5cf6'
     };
     // platform_stats 返回的是中文平台名, 这里反查标识用于渲染平台标签
     const PLATFORM_CODES = Object.fromEntries(
@@ -266,6 +267,21 @@
         `;
         }).join('');
         document.getElementById('platformBadge').textContent = `${platforms.length} 个平台`;
+
+        // 提示: 本次未取得真实报价的平台 (已回退 Mock, Mock 数据不计入统计)
+        const mockPlatforms = result.mock_platforms || [];
+        const mockNoteEl = document.getElementById('mockNote');
+        if (mockNoteEl) {
+            if (mockPlatforms.length) {
+                const names = mockPlatforms.map(p => PLATFORM_NAMES[p] || p).join('、');
+                mockNoteEl.style.display = '';
+                mockNoteEl.innerHTML =
+                    `⚠ ${names} 本次未取得真实报价 (模拟数据不计入统计)`;
+            } else {
+                mockNoteEl.style.display = 'none';
+                mockNoteEl.innerHTML = '';
+            }
+        }
 
         // 商品列表
         const recMap = {};

@@ -48,6 +48,8 @@ class AggregatedResult:
     elapsed: float = 0.0
     # 各平台原始采集结果 (用于展示 used_mock/error)
     raw_results: list[dict] = field(default_factory=list)
+    # 本次未取得真实数据 (回退 Mock 且 Mock 未计入结果) 的平台列表
+    mock_platforms: list[str] = field(default_factory=list)
     # 清洗后商品 (按价格升序)
     products: list[Product] = field(default_factory=list)
     # 清洗统计
@@ -108,7 +110,7 @@ def run_crawl(
     # 1. 调度爬虫
     raw_results: list[CrawlResult] = []
     if use_mock:
-        # 直接走 Mock
+        # 直接走 Mock (用户显式要求模拟数据, Mock 结果全部保留)
         from scrapers.mock import generate_mock_for_platform
 
         for plat in platforms:
@@ -147,8 +149,22 @@ def run_crawl(
             raw_results.append(_crawl_one(keyword, plat, limit))
 
     # 2. 合并所有商品
+    # 注意: 真实采集失败时 BaseScraper 会回退到 Mock 数据。若把这些 Mock 商品
+    # 一并并入, 模拟价格会与真实报价混在一起参与清洗/去重/最低价/性价比推荐,
+    # 用户看到的"最低价"可能是随机生成的假数据。
+    # 因此默认把回退产生的 Mock 商品排除在统计之外, 仅在 raw_results.used_mock
+    # 中标记该平台本次未取得真实数据 (可用 include_mock_in_results=True 恢复旧行为)。
     all_products: list[Product] = []
+    mock_platforms: list[str] = []
     for r in raw_results:
+        if r.used_mock and not use_mock and not cfg.crawl.include_mock_in_results:
+            mock_platforms.append(r.platform)
+            logger.warning(
+                "[%s] 真实采集失败, Mock 数据不计入结果 (该平台本次无真实报价): %s",
+                r.platform,
+                r.error or "unknown",
+            )
+            continue
         all_products.extend(r.products)
 
     # 3. 清洗去重排序
@@ -184,6 +200,7 @@ def run_crawl(
         started_at=started_at,
         elapsed=elapsed,
         raw_results=[r.to_dict() for r in raw_results],
+        mock_platforms=mock_platforms,
         products=cleaned,
         clean_stats=clean_stats,
         platform_stats=plat_stats,

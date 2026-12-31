@@ -117,3 +117,33 @@ class AntiCrawlCaptchaOutcomeTest(unittest.TestCase):
             session.get("https://example.com", platform="jd")
         self.assertEqual(len(seen), 6)
         self.assertEqual(len(set(seen)), 6, "重试不得复用已用过的 User-Agent")
+
+
+class AntiCrawlZeroRetriesTest(unittest.TestCase):
+    """max_retries=0 表示"不重试", 而不是"一次都不尝试"。"""
+
+    def test_zero_retries_still_makes_one_request(self):
+        """max_retries=0 时仍应发出一次请求, 不能静默跳过。"""
+        session = _session(max_retries=0)
+        calls = []
+
+        def fake_request(**kwargs):
+            calls.append(1)
+            return _response(200, "ok")
+
+        session.session.request = fake_request
+        result = session.get("https://example.com")
+
+        self.assertEqual(len(calls), 1, "max_retries=0 也必须发出一次请求")
+        self.assertTrue(result.success)
+
+    def test_zero_retries_reports_error_on_failure(self):
+        """请求失败时 error 不能是空字符串, 否则难以定位。"""
+        session = _session(max_retries=0)
+        session.session.request = lambda **kwargs: _response(403)
+        with patch("core.anti_crawl.time.sleep"):
+            result = session.get("https://example.com")
+
+        self.assertFalse(result.success)
+        self.assertTrue(result.error, "失败时 error 不应为空")
+        self.assertEqual(result.error, "captcha_triggered")

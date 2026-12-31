@@ -72,6 +72,11 @@ class CrawlConfig:
     cookie_dir: str = str(PROJECT_ROOT / "cookies")
     # 请求失败时是否回退到 Mock 数据 (保证演示可用)
     fallback_to_mock: bool = True
+    # 回退到 Mock 时, 是否把 Mock 商品并入清洗/对比结果
+    # False (默认): Mock 数据仅标记在 raw_results.used_mock, 不进入商品列表,
+    #   避免模拟价格被当成真实报价参与"最低价/性价比推荐"。
+    # True: 保持旧行为 (Mock 数据混入结果), 仅建议在演示/离线场景开启。
+    include_mock_in_results: bool = False
     # 真实爬虫最大尝试时长 (秒), 超时则回退 Mock
     real_crawl_timeout: int = 60
 
@@ -111,6 +116,7 @@ class AppConfig:
             "jd": "京东",
             "taobao": "淘宝",
             "pdd": "拼多多",
+            "suning": "苏宁易购",
         }
     )
     # 性价比推荐数量

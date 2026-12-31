@@ -310,8 +310,12 @@ class AntiCrawlSession:
             result.used_proxy = p
 
         # 3. 重试循环
+        # 注意: max_retries 为 0 时, 若直接用 range(1, max_retries+1), 循环体
+        # 一次都不会执行, 请求根本没发出, 且 error 为空字符串 (难以定位)。
+        # 这里保证至少尝试 1 次; max_retries>=1 时行为与原来保持一致。
+        attempts = max(1, self.cfg.max_retries)
         last_error = ""
-        for attempt in range(1, self.cfg.max_retries + 1):
+        for attempt in range(1, attempts + 1):
             try:
                 resp = self.session.request(
                     method=method,
@@ -342,7 +346,7 @@ class AntiCrawlSession:
                     ua = random_ua(used_uas)
                     used_uas.add(ua)
                     headers["User-Agent"] = ua
-                    if attempt < self.cfg.max_retries:
+                    if attempt < attempts:
                         self._backoff(attempt)
                         continue
                     # 重试次数已用尽，不再退避。未解决的验证码页即使是 2xx
@@ -363,7 +367,7 @@ class AntiCrawlSession:
                     headers["User-Agent"] = ua
                     last_error = f"http_{resp.status_code}"
                     logger.warning("[%s] 第 %d 次请求被拒 (%d): %s", platform, attempt, resp.status_code, url)
-                    if attempt < self.cfg.max_retries:
+                    if attempt < attempts:
                         self._backoff(attempt)
                         continue
                     break
@@ -371,7 +375,7 @@ class AntiCrawlSession:
                 if 500 <= resp.status_code < 600:
                     last_error = f"http_{resp.status_code}"
                     logger.warning("[%s] 第 %d 次请求服务端错误 (%d): %s", platform, attempt, resp.status_code, url)
-                    if attempt < self.cfg.max_retries:
+                    if attempt < attempts:
                         self._backoff(attempt)
                         continue
                     break
@@ -381,7 +385,7 @@ class AntiCrawlSession:
             except requests.RequestException as e:
                 last_error = f"exc:{type(e).__name__}"
                 logger.warning("[%s] 第 %d 次请求异常: %s", platform, attempt, e)
-                if attempt < self.cfg.max_retries:
+                if attempt < attempts:
                     self._backoff(attempt)
                 continue
 

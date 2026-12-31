@@ -157,6 +157,12 @@ def cmd_search(args: argparse.Namespace) -> int:
         f"(无效价格 {cs.get('invalid_price', 0)}, 重复 {cs.get('duplicates', 0)})"
     )
 
+    # 提示: 真实采集失败的平台已回退 Mock, 但 Mock 数据不计入下方统计
+    # (避免模拟价被当成真实报价参与最低价 / 性价比推荐)
+    if result.mock_platforms:
+        names = ", ".join(_platform_name(p) for p in result.mock_platforms)
+        print(f"⚠ 以下平台本次未取得真实报价 (Mock 数据不计入统计): {names}")
+
     # ------------------------------------------------------------------
     # 3. 商品对比表 (按价格升序)
     # ------------------------------------------------------------------
