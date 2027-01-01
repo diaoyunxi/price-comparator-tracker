@@ -7,8 +7,10 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
 try:
     import yaml  # 可选依赖, 缺失时使用默认配置
@@ -132,10 +134,38 @@ class AppConfig:
 # 单例
 _config: AppConfig = AppConfig()
 
+# 配置加载锁: 防止多线程 (Web 后台采集任务) 并发首次加载时重复解析同一个文件
+_load_lock = threading.Lock()
+# 已尝试加载过的配置路径, 避免重复加载与递归调用
+_loaded_paths: set[str] = set()
+
 
 def get_config() -> AppConfig:
-    """获取全局配置实例"""
+    """
+    获取全局配置实例
+
+    首次调用时会自动加载项目根目录下的 config.local.yaml (若存在),
+    使用户在文档中看到的 "创建 config.local.yaml 即自动生效" 的行为真正成立。
+    """
+    _ensure_local_config_loaded()
     return _config
+
+
+def _ensure_local_config_loaded() -> None:
+    """确保 config.local.yaml 已被加载 (幂等, 线程安全)"""
+    default_path = str(PROJECT_ROOT / "config.local.yaml")
+    if default_path in _loaded_paths:
+        return
+    with _load_lock:
+        # 双检: 其它线程可能已加载完成
+        if default_path in _loaded_paths:
+            return
+        # 先登记再加载, 避免 load_local_config -> get_config 递归时死锁/重复加载
+        _loaded_paths.add(default_path)
+        try:
+            load_local_config()
+        except Exception as e:  # pragma: no cover - 配置文件损坏不应导致程序无法启动
+            print(f"[config] 加载 config.local.yaml 失败, 已忽略: {e}")
 
 
 def load_local_config(path: str | None = None) -> AppConfig:
@@ -152,23 +182,56 @@ def load_local_config(path: str | None = None) -> AppConfig:
     if not cfg_path.exists() or yaml is None:
         return _config
 
-    raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+    try:
+        raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+    except Exception as e:
+        print(f"[config] 解析 {cfg_path} 失败, 忽略该文件: {e}")
+        return _config
+
+    if not isinstance(raw, dict):
+        print(f"[config] {cfg_path} 顶层结构不是映射, 已忽略")
+        return _config
+
     # 简单平铺覆盖 (不递归, 仅顶层 + 已知子项)
-    if "crawl" in raw and isinstance(raw["crawl"], dict):
-        for k, v in raw["crawl"].items():
-            if hasattr(_config.crawl, k):
-                setattr(_config.crawl, k, v)
-    if "db" in raw and isinstance(raw["db"], dict):
-        for k, v in raw["db"].items():
-            if hasattr(_config.db, k):
-                setattr(_config.db, k, v)
-    if "web" in raw and isinstance(raw["web"], dict):
-        for k, v in raw["web"].items():
-            if hasattr(_config.web, k):
-                setattr(_config.web, k, v)
+    for section, target in (("crawl", _config.crawl), ("db", _config.db), ("web", _config.web)):
+        values = raw.get(section)
+        if not isinstance(values, dict):
+            continue
+        for k, v in values.items():
+            if hasattr(target, k):
+                setattr(target, k, _coerce(getattr(target, k), v))
     if "recommend_top_n" in raw:
         _config.recommend_top_n = int(raw["recommend_top_n"])
     return _config
+
+
+def _coerce(current: Any, value: Any) -> Any:
+    """
+    按当前默认值的类型转换配置值
+
+    YAML 里的 ``limit_per_platform: 10`` 会被解析为 int, 但 ``request_timeout: "12"``
+    会解析为 str; 直接赋值会让后续比较 (如 ``timeout > 0``) 抛 TypeError。
+    这里按默认值的类型做一次安全转换, 转换失败时保留原值。
+    """
+    if isinstance(current, bool):
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on")
+        return bool(value)
+    if isinstance(current, int) and not isinstance(current, bool):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return current
+    if isinstance(current, float):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return current
+    if isinstance(current, str):
+        return str(value)
+    return value
 
 
 __all__ = [

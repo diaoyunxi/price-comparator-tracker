@@ -11,8 +11,10 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from abc import ABC, abstractmethod
+from typing import Any
 
 from config import get_config
 from core.anti_crawl import AntiCrawlSession
@@ -59,7 +61,7 @@ class BaseScraper(ABC):
 
         try:
             # 1. 真实爬取 (带超时控制)
-            products = self._do_search(keyword, limit)
+            products = self._do_search_with_timeout(keyword, limit)
             if products:
                 # 2. 截断到 limit
                 result.products = products[:limit]
@@ -77,6 +79,10 @@ class BaseScraper(ABC):
             # 3. 真实爬取返回空 -> 回退 Mock
             logger.warning("[%s] 真实采集返回空, 回退 Mock", self.platform)
             result.error = "real_crawl_empty"
+        except TimeoutError:
+            # real_crawl_timeout 触发: 平台风控导致长时间挂起, 明确标记超时
+            logger.warning("[%s] 真实采集超时 (%ss), 回退 Mock", self.platform, self.cfg.real_crawl_timeout)
+            result.error = "real_crawl_timeout"
         except Exception as e:
             logger.warning("[%s] 真实采集异常: %s, 回退 Mock", self.platform, e)
             result.error = f"real_crawl_exc:{type(e).__name__}"
@@ -96,6 +102,39 @@ class BaseScraper(ABC):
     # ------------------------------------------------------------------
     # 子类实现
     # ------------------------------------------------------------------
+    def _do_search_with_timeout(self, keyword: str, limit: int) -> list[Product]:
+        """
+        在 real_crawl_timeout 限制内执行真实爬取
+
+        真实爬虫可能因平台风控而长时间挂起 (连接超时 + 多次重试 + 指数退避),
+        单个平台卡住会拖垮整次采集。此处用独立线程执行真实爬取并限时,
+        超时则放弃该平台并标记 real_crawl_timeout, 避免无限等待。
+        """
+        timeout = self.cfg.real_crawl_timeout
+        if timeout <= 0:
+            # 未启用超时控制
+            return self._do_search(keyword, limit)
+
+        holder: dict[str, Any] = {}
+
+        def _worker() -> None:
+            try:
+                holder["products"] = self._do_search(keyword, limit)
+            except BaseException as e:
+                holder["error"] = e
+
+        worker = threading.Thread(target=_worker, name=f"crawl-{self.platform}", daemon=True)
+        worker.start()
+        worker.join(timeout)
+
+        if worker.is_alive():
+            # 超时: 该线程被丢弃 (daemon=True, 不阻塞进程退出)
+            raise TimeoutError(f"real_crawl_timeout={timeout}s")
+
+        if "error" in holder:
+            raise holder["error"]
+        return holder.get("products", [])
+
     @abstractmethod
     def _do_search(self, keyword: str, limit: int) -> list[Product]:
         """

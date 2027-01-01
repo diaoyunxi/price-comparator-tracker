@@ -116,15 +116,18 @@ def cmd_search(args: argparse.Namespace) -> int:
 
     db = Database() if not args.no_db else None
 
+    # --limit 未指定时取配置值 (config.local.yaml -> crawl.limit_per_platform)
+    limit = args.limit if args.limit else cfg.crawl.limit_per_platform
+
     print(f"\n[1/4] 关键词: {args.keyword}")
     print(f"[2/4] 平台: {', '.join(_platform_name(p) for p in platforms)} (共 {len(platforms)} 个)")
-    print(f"[3/4] 每平台采集: {args.limit} 条, 模式: {'Mock' if args.mock else '真实(失败回退Mock)'}")
+    print(f"[3/4] 每平台采集: {limit} 条, 模式: {'Mock' if args.mock else '真实(失败回退Mock)'}")
     print("[4/4] 开始采集...\n")
 
     result = run_crawl(
         keyword=args.keyword,
         platforms=platforms,
-        limit_per_platform=args.limit,
+        limit_per_platform=limit,
         use_mock=args.mock,
         db=db,
         parallel=not args.serial,
@@ -437,7 +440,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
     """使用 Mock 数据快速演示完整流程"""
     args.keyword = args.keyword or "蓝牙耳机"
     args.mock = True
-    args.limit = args.limit or 30
+    args.limit = args.limit or get_config().crawl.limit_per_platform
     args.show = args.show or 10
     args.chart = True
     args.no_db = False
@@ -468,7 +471,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_search = sub.add_parser("search", help="按关键词采集并对比")
     p_search.add_argument("keyword", help="搜索关键词")
     p_search.add_argument("--platforms", default="", help="平台列表 (逗号分隔), 默认全部: jd,taobao,pdd")
-    p_search.add_argument("--limit", type=int, default=30, help="每平台采集条数 (默认 30)")
+    p_search.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="每平台采集条数 (默认取 config.local.yaml 中的 crawl.limit_per_platform, 未配置则 30)",
+    )
     p_search.add_argument("--mock", action="store_true", help="仅使用 Mock 数据 (跳过真实爬虫)")
     p_search.add_argument("--serial", action="store_true", help="串行采集 (调试用)")
     p_search.add_argument("--show", type=int, default=10, help="展示前 N 条商品 (默认 10)")
@@ -494,7 +502,7 @@ def build_parser() -> argparse.ArgumentParser:
     # demo
     p_demo = sub.add_parser("demo", help="Mock 数据快速演示")
     p_demo.add_argument("--keyword", default="蓝牙耳机")
-    p_demo.add_argument("--limit", type=int, default=30)
+    p_demo.add_argument("--limit", type=int, default=None)
     p_demo.add_argument("--show", type=int, default=10)
     p_demo.set_defaults(func=cmd_demo)
 
