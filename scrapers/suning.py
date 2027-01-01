@@ -87,7 +87,14 @@ class SuningScraper(BaseScraper):
 
         items = items[:limit]
         self._fill_prices(items)
-        return [it["product"] for it in items]
+        products = [it["product"] for it in items]
+        # 全部价格缺失 (搜索页成功但取价接口全失败) 时视为失败: 否则
+        # BaseScraper 会把它当成功, runner 也不会把苏宁列入未取得真实报价的平台,
+        # 用户看到的是一堆 "N/A" 而没有任何提示。
+        if not any(p.price > 0 for p in products):
+            logger.warning("[%s] 搜索页成功但未取到任何有效价格, 视为采集失败", self.platform)
+            return []
+        return products
 
     # ------------------------------------------------------------------
     # 搜索页解析
@@ -180,12 +187,14 @@ class SuningScraper(BaseScraper):
             shop = shop_el.get_text(strip=True)
 
         # 评价数 (苏宁不直接给销量, 评价数作参考)
+        # 传整段文案给 parse_sales, 由它解析 "2.3万" / "1500" 等单位,
+        # 不能只取首段整数 (否则 "2.3万评价" 会变成 2)
         sales = -1
         comment_el = box.select_one(".info-evaluate a")
         if comment_el is not None:
-            m = re.search(r"(\d+)", comment_el.get_text(strip=True))
-            if m:
-                sales = parse_sales(m.group(1))
+            text = comment_el.get_text(strip=True)
+            if text:
+                sales = parse_sales(text)
 
         part_number, vendor = _split_datasku(datasku)
 
@@ -273,17 +282,26 @@ class SuningScraper(BaseScraper):
             product.shop = vendor_name
 
         # 到手价提示: 价格接口的 arrivalPrice 为该商品的可到手价 (若有活动)
+        # 该提示必须与卡片上已有的优惠并存: 两者不叠加, 而是取更优的那个到手价。
+        # 丢弃它会让"卡片有 20 元券 + 接口 arrivalPrice 更低"的商品显示偏高价格。
         arrival = parse_price(row.get("arrivalPrice"))
-        if arrival > 0 and product.coupon is None:
+        if arrival > 0:
             from core.models import Promotion
 
-            product.coupon = Promotion(
+            hint = Promotion(
                 type="other",
                 name=f"到手价 ¥{arrival:g}",
                 discount=0.0,
                 source="price_api",
                 detail=f"final_hint={arrival}",
             )
+            if product.coupon is None:
+                product.coupon = hint
+            else:
+                # 卡片已有优惠: 把接口到手价作为附加 hint 并入 detail,
+                # 交给 apply_final_price 与卡片优惠比较取更优 (min)。
+                # 不走 "另有:" 通道, 避免被当成可叠加的减免额重复计入。
+                product.coupon.detail = f"{product.coupon.detail} | final_hint={arrival:g}"
 
 
 # ---------------------------------------------------------------------------

@@ -79,10 +79,6 @@ class AntiCrawlRetryTest(unittest.TestCase):
         self.assertEqual(sleep.call_count, 2)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AntiCrawlCaptchaOutcomeTest(unittest.TestCase):
     def test_unsolved_captcha_2xx_is_not_success(self):
         """最后一次仍返回未解决的验证码页时，2xx 也不能算抓取成功。"""
@@ -147,3 +143,34 @@ class AntiCrawlZeroRetriesTest(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertTrue(result.error, "失败时 error 不应为空")
         self.assertEqual(result.error, "captcha_triggered")
+
+
+class AntiCrawlRetryStatusTest(unittest.TestCase):
+    """重试次数用尽时必须保留最终 HTTP 状态码。"""
+
+    def test_zero_retries_keeps_final_http_status(self):
+        """max_retries=0 时 503 应记为 http_503, 而不是 status_code=0 / RetryError。"""
+        session = _session(max_retries=0)
+        session.session.request = lambda **kwargs: _response(503)
+        with patch("core.anti_crawl.time.sleep"):
+            result = session.get("https://example.com")
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.status_code, 503, "应保留最终 HTTP 状态码")
+        self.assertEqual(result.error, "http_503")
+        self.assertNotIn("RetryError", result.error)
+
+    def test_retry_exhausted_keeps_final_http_status(self):
+        """重试用尽后同样应保留最终状态码。"""
+        session = _session(max_retries=2)
+        session.session.request = lambda **kwargs: _response(503)
+        with patch("core.anti_crawl.time.sleep"):
+            result = session.get("https://example.com")
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.status_code, 503)
+        self.assertEqual(result.error, "http_503")
+
+
+if __name__ == "__main__":
+    unittest.main()

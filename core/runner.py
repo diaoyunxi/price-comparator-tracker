@@ -156,9 +156,13 @@ def run_crawl(
     # 中标记该平台本次未取得真实数据 (可用 include_mock_in_results=True 恢复旧行为)。
     all_products: list[Product] = []
     mock_platforms: list[str] = []
+    # 被排除 Mock 的平台: 其 raw_results 仍保留 used_mock / error 标记,
+    # 但商品列表清空, 避免 Mock 商品经 JSON 导出 / API 响应重新流入。
+    excluded_mock: set[str] = set()
     for r in raw_results:
         if r.used_mock and not use_mock and not cfg.crawl.include_mock_in_results:
             mock_platforms.append(r.platform)
+            excluded_mock.add(r.platform)
             logger.warning(
                 "[%s] 真实采集失败, Mock 数据不计入结果 (该平台本次无真实报价): %s",
                 r.platform,
@@ -199,7 +203,9 @@ def run_crawl(
         platforms=platforms,
         started_at=started_at,
         elapsed=elapsed,
-        raw_results=[r.to_dict() for r in raw_results],
+        raw_results=[
+            {**r.to_dict(), "products": []} if r.platform in excluded_mock else r.to_dict() for r in raw_results
+        ],
         mock_platforms=mock_platforms,
         products=cleaned,
         clean_stats=clean_stats,

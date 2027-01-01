@@ -109,6 +109,48 @@ class TestMockNotInResults:
         assert result.raw_results[0]["used_mock"] is True
         assert result.raw_results[0]["error"] == "real_crawl_empty"
 
+    def test_raw_results_products_are_cleared(self, patched_runner):
+        """被排除的 Mock 商品不得经 raw_results 重新流入 JSON 导出 / API 响应"""
+        result = patched_runner.run_crawl(
+            keyword="耳机",
+            platforms=["jd"],
+            limit_per_platform=3,
+            use_mock=False,
+            db=None,
+            parallel=False,
+        )
+        assert result.raw_results[0]["products"] == []
+
+    def test_explicit_mock_keeps_products_in_raw_results(self):
+        """显式 use_mock=True 时 raw_results 仍保留 Mock 商品 (旧行为不变)"""
+        result = run_crawl(
+            keyword="耳机",
+            platforms=["jd"],
+            limit_per_platform=3,
+            use_mock=True,
+            db=None,
+            parallel=False,
+        )
+        assert len(result.raw_results[0]["products"]) > 0
+
+    def test_real_platform_products_kept_in_raw_results(self, monkeypatch):
+        """真实平台的 raw_results 不受影响"""
+        import core.runner as runner_mod
+
+        monkeypatch.setattr(runner_mod, "_crawl_one", lambda kw, plat, limit: _real_result(plat))
+        monkeypatch.setattr(runner_mod, "clean_products", lambda p: (p, {"removed": 0}))
+
+        result = runner_mod.run_crawl(
+            keyword="耳机",
+            platforms=["suning"],
+            limit_per_platform=3,
+            use_mock=False,
+            db=None,
+            parallel=False,
+        )
+        assert len(result.raw_results[0]["products"]) == 1
+        assert result.raw_results[0]["products"][0]["price"] == 100.0
+
 
 class TestRealDataPreserved:
     """真实数据应正常进入结果"""

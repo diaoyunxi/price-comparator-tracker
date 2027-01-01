@@ -206,6 +206,16 @@ class TestParseSearchPage:
         html = "<html><body>" + "<div class='product-box'>" * 30 + "</div></body></html>"
         assert scraper._parse_search_page(html) == []
 
+    def test_review_count_keeps_unit(self, scraper):
+        """评价数应保留单位: "2.3万评价" -> 23000, 不能变成 2"""
+        items = scraper._parse_search_page(SEARCH_HTML)
+        assert items[0]["product"].sales == 23000
+
+    def test_review_count_plain_integer(self, scraper):
+        """纯数字评价数保持不变: "1500评价" -> 1500"""
+        items = scraper._parse_search_page(SEARCH_HTML)
+        assert items[1]["product"].sales == 1500
+
 
 # ---------------------------------------------------------------------------
 # 价格接口解析
@@ -277,8 +287,105 @@ class TestApplyPrice:
         assert p.shop == "原店铺"
 
     def test_arrival_price_becomes_coupon(self, scraper):
-        """到手价应体现为优惠信息"""
+        """到手价应体现为优惠信息, 且算出真实到手价 (259), 不是默认哨兵 -1"""
+        from core.dedup import apply_final_price
+
         p = self._product()
         scraper._apply_price(p, {"price": "299.00", "arrivalPrice": "259.00"})
         assert p.coupon is not None
-        assert p.final_price < p.price
+        assert "final_hint=259" in p.coupon.detail
+        apply_final_price(p)
+        assert p.final_price == 259.0, f"到手价应为 259.0, 实际 {p.final_price}"
+
+    def test_card_coupon_does_not_hide_arrival_price(self, scraper):
+        """卡片已有优惠时, 价格接口的 arrivalPrice 仍要生效 (取更优的那个)"""
+        from core.dedup import apply_final_price
+        from core.models import Promotion
+
+        p = self._product()
+        # 卡片上已有 20 元券
+        p.coupon = Promotion(
+            type="coupon",
+            name="满299减20",
+            discount=20.0,
+            source="page",
+            detail="满299减20",
+            min_spend=299.0,
+        )
+        scraper._apply_price(p, {"price": "299.00", "arrivalPrice": "259.00"})
+        apply_final_price(p)
+        # 接口到手价 259 比券后 279 更优, 应取 259
+        assert p.final_price == 259.0, f"到手价应为 259.0, 实际 {p.final_price}"
+
+    def test_card_coupon_kept_when_better_than_arrival_price(self, scraper):
+        """卡片券比接口到手价更优时, 应保留更低的券后价"""
+        from core.dedup import apply_final_price
+        from core.models import Promotion
+
+        p = self._product()
+        p.coupon = Promotion(
+            type="coupon",
+            name="满300减50",
+            discount=50.0,
+            source="page",
+            detail="满300减50",
+            min_spend=300.0,
+        )
+        scraper._apply_price(p, {"price": "299.00", "arrivalPrice": "259.00"})
+        apply_final_price(p)
+        # 满300门槛未达 (299 < 300), 该券不可用; 接口到手价 259 生效
+        assert p.final_price == 259.0
+
+
+# ---------------------------------------------------------------------------
+# 搜索流程: 价格全部缺失时视为失败
+# ---------------------------------------------------------------------------
+class TestDoSearchPriceFailure:
+    """搜索页成功但所有价格都取不到时, 必须按失败处理"""
+
+    @pytest.fixture
+    def scraper(self):
+        s = SuningScraper.__new__(SuningScraper)
+        s.platform = "suning"
+        s.platform_name = "苏宁易购"
+        return s
+
+    def test_all_prices_missing_returns_empty(self, scraper):
+        """所有商品价格均无效时返回空列表, 让上层把它标记为未取得真实报价"""
+        ok = _FakeResult(success=True, text=SEARCH_HTML)
+        scraper.session = _FakeSession(ok)
+        scraper._sleep = lambda: None
+        scraper._fill_prices = lambda items: None  # 价格接口全失败, 价格保持 -1
+
+        assert scraper._do_search("耳机", 10) == []
+
+    def test_partial_prices_missing_keeps_valid(self, scraper):
+        """部分价格成功时保留成功的结果, 不整体丢弃"""
+        ok = _FakeResult(success=True, text=SEARCH_HTML)
+        scraper.session = _FakeSession(ok)
+        scraper._sleep = lambda: None
+
+        def fake_fill(items):
+            items[0]["product"].price = 1288.0  # 只有第一个商品取到价格
+
+        scraper._fill_prices = fake_fill
+        products = scraper._do_search("耳机", 10)
+
+        assert len(products) == 2
+        assert products[0].price == 1288.0
+        assert products[1].price == -1.0
+
+
+class _FakeResult:
+    def __init__(self, success: bool, text: str = "") -> None:
+        self.success = success
+        self.text = text
+        self.error = ""
+
+
+class _FakeSession:
+    def __init__(self, result: _FakeResult) -> None:
+        self._result = result
+
+    def get(self, *args, **kwargs) -> _FakeResult:
+        return self._result

@@ -212,11 +212,16 @@ class AntiCrawlSession:
         self.cfg = cfg or get_config().crawl
         self.session = requests.Session()
         # urllib3 级别重试 (连接错误时)
+        # raise_on_status=False: 让 urllib3 在重试次数用尽后**返回最终响应**,
+        # 而不是抛 RetryError。否则 max_retries=0 时 429/5xx 会被包成
+        # "exc:RetryError", status_code 退化成 0, 丢失真实的 HTTP 状态
+        # (外层 _request 拿到响应才能按状态码走 403/5xx 的重试与错误判定)。
         retry = Retry(
             total=self.cfg.max_retries,
             backoff_factor=self.cfg.backoff_base,
             status_forcelist=[429, 500, 502, 503, 504],
             allowed_methods=["GET", "POST", "PUT"],
+            raise_on_status=False,
         )
         adapter = HTTPAdapter(max_retries=retry, pool_connections=10, pool_maxsize=10)
         self.session.mount("http://", adapter)

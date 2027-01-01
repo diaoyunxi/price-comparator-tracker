@@ -214,7 +214,7 @@
     }
     function platformTag(plat) {
         const name = PLATFORM_NAMES[plat] || plat;
-        return `<span class="platform-tag ${plat}">${name}</span>`;
+        return `<span class="platform-tag ${escapeHtml(plat)}">${escapeHtml(name)}</span>`;
     }
     function escapeHtml(s) {
         if (!s) return '';
@@ -275,11 +275,12 @@
             if (mockPlatforms.length) {
                 const names = mockPlatforms.map(p => PLATFORM_NAMES[p] || p).join('、');
                 mockNoteEl.style.display = '';
-                mockNoteEl.innerHTML =
+                // 用 textContent 而非 innerHTML, 不把平台名当 HTML 拼接
+                mockNoteEl.textContent =
                     `⚠ ${names} 本次未取得真实报价 (模拟数据不计入统计)`;
             } else {
                 mockNoteEl.style.display = 'none';
-                mockNoteEl.innerHTML = '';
+                mockNoteEl.textContent = '';
             }
         }
 
@@ -356,11 +357,28 @@
         return chart;
     }
 
+    // 清空图表: 结果为空时必须销毁旧实例, 否则上一轮的图表 (含示例/模拟价格)
+    // 会一直留在页面上, 看起来像本次采集的结果。
+    function _clearChart(containerId) {
+        if (_chartInstances[containerId]) {
+            _chartInstances[containerId].dispose();
+            _chartInstances[containerId] = null;
+        }
+        if (_resizeHandlers[containerId]) {
+            window.removeEventListener('resize', _resizeHandlers[containerId]);
+            _resizeHandlers[containerId] = null;
+        }
+    }
+
+    function _clearAllCharts() {
+        ['chartPlatformAvg', 'chartDistribution', 'chartBox', 'chartRecommend'].forEach(_clearChart);
+    }
+
     // ============================================================
     // ECharts 图表
     // ============================================================
     function renderPlatformAvgChart(platforms) {
-        if (!platforms.length) return;
+        if (!platforms.length) { _clearChart('chartPlatformAvg'); return; }
         const chart = _initChart('chartPlatformAvg');
         const names = platforms.map(s => PLATFORM_NAMES[s.platform] || s.platform);
         chart.setOption({
@@ -378,9 +396,11 @@
     }
 
     function renderDistributionChart(products) {
-        if (!products.length) return;
-        const chart = _initChart('chartDistribution');
+        if (!products.length) { _clearChart('chartDistribution'); return; }
         const prices = products.filter(p => p.price > 0).map(p => p.price);
+        // 全部商品价格都无效时没有可分布的数据, 清空图表而不是画出无意义的桶
+        if (!prices.length) { _clearChart('chartDistribution'); return; }
+        const chart = _initChart('chartDistribution');
         // 分桶
         const min = Math.min(...prices), max = Math.max(...prices);
         const bins = 15;
@@ -412,7 +432,7 @@
     }
 
     function renderBoxChart(products) {
-        if (!products.length) return;
+        if (!products.length) { _clearChart('chartBox'); return; }
         const chart = _initChart('chartBox');
         const groups = {};
         products.forEach(p => {
@@ -436,7 +456,7 @@
     }
 
     function renderRecommendChart(recs) {
-        if (!recs.length) return;
+        if (!recs.length) { _clearChart('chartRecommend'); return; }
         const chart = _initChart('chartRecommend');
         chart.setOption({
             tooltip: { trigger: 'item', formatter: '{b}<br/>得分: {c}' },

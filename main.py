@@ -34,7 +34,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from config import PROJECT_ROOT, SAMPLE_PRODUCTS, SAMPLE_RESULT, get_config, read_version
 from core.database import Database
@@ -149,7 +149,10 @@ async def _start_cleanup() -> None:
 # ---------------------------------------------------------------------------
 class CrawlRequest(BaseModel):
     keyword: str
-    platforms: list[str] = ["jd", "taobao", "pdd"]
+    # 默认取配置中的平台列表 (与 CLI / Web 表单一致), 避免写死平台名
+    # 导致新增平台 (如 suning) 在 API 默认请求里被漏掉。
+    # 用 default_factory 而非可变默认值, 防止默认值在实例间被共享修改。
+    platforms: list[str] = Field(default_factory=lambda: list(get_config().platforms))
     limit: int = 30
     use_mock: bool = False
 

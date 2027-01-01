@@ -108,6 +108,29 @@ class TestComputeRecommendations:
         with_extra = compute_recommendations([p1, p2], weights={"price": 1, "bogus": 99})
         assert [r.score for r in base] == [r.score for r in with_extra]
 
+    def test_missing_shop_rating_does_not_zero_scores(self):
+        """全部商品都没有店铺评分时, 得分不能全为 0.0 (权重应按可用维度重归一化)"""
+        p1 = self._make("A", 100.0, sales=100, rating=-1.0)
+        p2 = self._make("B", 200.0, sales=500, rating=-1.0)
+        recs = compute_recommendations([p1, p2], top_n=2)
+        assert len(recs) == 2
+        assert all(r.score > 0 for r in recs), f"得分不应全为 0: {[r.score for r in recs]}"
+
+    def test_missing_shop_rating_still_ranks(self):
+        """缺店铺评分时仍应按价格/销量正常排序"""
+        p1 = self._make("贵", 500.0, sales=100, rating=-1.0)
+        p2 = self._make("便宜", 50.0, sales=100, rating=-1.0)
+        recs = compute_recommendations([p1, p2], top_n=2)
+        assert recs[0].product.title == "便宜"
+
+    def test_partial_shop_rating_only_uses_available_dimension(self):
+        """部分商品缺评分时, 缺失者该维度不参与, 其余维度仍决定排序"""
+        p1 = self._make("A", 100.0, sales=100, rating=-1.0)
+        p2 = self._make("B", 200.0, sales=100, rating=4.5)
+        recs = compute_recommendations([p1, p2], top_n=2)
+        assert len(recs) == 2
+        assert recs[0].product.title == "A", "A 价格更低应排第一"
+
 
 # ---------------------------------------------------------------------------
 # platform_stats

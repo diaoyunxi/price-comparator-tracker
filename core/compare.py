@@ -91,6 +91,9 @@ def compute_recommendations(
             + 销量归一化(越高越好) * 0.30
             + 店铺评分归一化(越高越好) * 0.25
 
+    缺失维度 (price<=0 / sales<0 / shop_rating<0) 不参与该商品的得分,
+    权重按**实际可用维度**重新归一化; 不用虚构值 (如 0 分) 填补缺失维度。
+
     Args:
         products: 商品列表 (需已清洗)
         top_n: 推荐前 N 名
@@ -109,37 +112,59 @@ def compute_recommendations(
     if not products:
         return []
 
-    # 筛选三个维度都有效的产品（避免不同子集导致统计偏差）
-    valid_products = [p for p in products if p.price > 0 and p.sales >= 0 and p.shop_rating >= 0]
-    prices = [p.price for p in valid_products]
-    sales = [p.sales for p in valid_products]
-    ratings = [p.shop_rating for p in valid_products]
+    # 逐维度归一化: 只用**实际存在该维度**的商品算 min/max, 避免缺失维度
+    # (如 shop_rating=-1.0) 把有效商品挤出样本或把归一化值拉到 0。
+    # 每个维度独立计算, 商品缺少某维度时该维度不参与得分 (不填虚构值)。
+    def _dim_map(values: list[float], valid: list[bool], invert: bool) -> dict[int, float]:
+        """按维度归一化, 返回 id(商品) -> 归一化值 (无有效样本则空)"""
+        sample = [v for v, ok in zip(values, valid, strict=True) if ok]
+        if not sample:
+            return {}
+        norm = normalize(sample, invert=invert)
+        out: dict[int, float] = {}
+        i = 0
+        for p, ok in zip(products, valid, strict=True):
+            if ok:
+                out[id(p)] = norm[i]
+                i += 1
+        return out
 
-    # 建立产品对象(id) -> 归一化值 的字典映射, 避免过滤后列表索引与原 products 不对应
-    # normalize 与 valid_products 一一对应，strict=True 显式声明该等长不变量
-    price_map: dict[int, float] = {}
-    if prices:
-        for p, nv in zip(valid_products, normalize(prices, invert=True), strict=True):
-            price_map[id(p)] = nv
+    price_valid = [p.price > 0 for p in products]
+    sales_valid = [p.sales >= 0 for p in products]
+    rating_valid = [p.shop_rating >= 0 for p in products]
 
-    sales_map: dict[int, float] = {}
-    if sales:
-        for p, nv in zip(valid_products, normalize(sales, invert=False), strict=True):
-            sales_map[id(p)] = nv
+    price_map = _dim_map([p.price for p in products], price_valid, invert=True)
+    sales_map = _dim_map([float(p.sales) for p in products], sales_valid, invert=False)
+    rating_map = _dim_map([p.shop_rating for p in products], rating_valid, invert=False)
 
-    rating_map: dict[int, float] = {}
-    if ratings:
-        for p, nv in zip(valid_products, normalize(ratings, invert=False), strict=True):
-            rating_map[id(p)] = nv
+    # 实际生效的维度权重: 全部商品都缺某维度时 (如所有商品无店铺评分),
+    # 该维度权重为 0, 其余维度按比例放大到 1, 避免得分整体塌成 0。
+    active_dims = {
+        "price": bool(price_map),
+        "sales": bool(sales_map),
+        "rating": bool(rating_map),
+    }
+    w = {k: (v if active_dims[k] else 0.0) for k, v in w.items()}
+    sw = sum(w.values())
+    if sw <= 0:
+        # 没有任何可用维度 (所有商品价格/销量/评分均缺失): 无法评分
+        return []
+    w = {k: v / sw for k, v in w.items()}
 
     score_list: list[tuple] = []
     for idx, p in enumerate(products):
-        # 通过字典映射获取各维度归一化值, 缺失时默认 0.0
-        p_score = price_map.get(id(p), 0.0)
-        s_score = sales_map.get(id(p), 0.0)
-        r_score = rating_map.get(id(p), 0.0)
+        # 商品缺少某维度时, 该维度不参与得分 (权重按可用维度重新归一化),
+        # 而不是用 0.0 拉低总分 (那是虚构评分, 且会让所有商品得分相同)
+        p_score = price_map.get(id(p))
+        s_score = sales_map.get(id(p))
+        r_score = rating_map.get(id(p))
 
-        total = (p_score * w["price"] + s_score * w["sales"] + r_score * w["rating"]) * 100.0
+        total = 0.0
+        for score, key in ((p_score, "price"), (s_score, "sales"), (r_score, "rating")):
+            if score is not None:
+                total += score * w[key]
+        total *= 100.0
+        # 归一化后的分量用于生成推荐理由; 缺失维度传 None 供下游区分
         score_list.append((idx, total, p_score, s_score, r_score))
 
     score_list.sort(key=lambda x: x[1], reverse=True)
@@ -147,15 +172,16 @@ def compute_recommendations(
     recs: list[Recommendation] = []
     for rank, (idx, score, ps, ss, rs) in enumerate(score_list[:top_n], start=1):
         p = products[idx]
-        # 生成推荐理由
+        # 生成推荐理由 (缺失维度不参与判定)
         reasons = []
-        if ps >= THRESHOLD_PRICE_LOW:
-            reasons.append("价格处于低位")
-        elif ps >= THRESHOLD_PRICE_MID:
-            reasons.append("价格适中")
-        if ss >= THRESHOLD_SALES_HIGH:
+        if ps is not None:
+            if ps >= THRESHOLD_PRICE_LOW:
+                reasons.append("价格处于低位")
+            elif ps >= THRESHOLD_PRICE_MID:
+                reasons.append("价格适中")
+        if ss is not None and ss >= THRESHOLD_SALES_HIGH:
             reasons.append("销量领先")
-        if rs >= THRESHOLD_RATING_HIGH:
+        if rs is not None and rs >= THRESHOLD_RATING_HIGH:
             reasons.append("店铺评分高")
         if not reasons:
             reasons.append("综合表现均衡")
