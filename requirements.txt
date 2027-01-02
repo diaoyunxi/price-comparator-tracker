@@ -2,7 +2,7 @@
 # Python 3.11+ (与 CI 矩阵 3.11/3.12、pyproject target-version 保持一致)
 
 # Web 框架
-fastapi==0.168.4
+fastapi==0.170.8
 uvicorn[standard]>=0.58.0
 jinja2==3.1.3
 python-multipart==0.0.37
