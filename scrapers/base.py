@@ -14,7 +14,7 @@ import logging
 import threading
 import time
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, ClassVar
 
 from config import get_config
 from core.anti_crawl import AntiCrawlSession
@@ -33,10 +33,22 @@ class BaseScraper(ABC):
         parse(text) -> List[Product] 解析响应为商品列表
     """
 
-    #: 平台标识 (jd/taobao/pdd)
+    #: 平台标识 (jd/taobao/pdd/suning)
     platform: str = "base"
     #: 平台中文名
     platform_name: str = "未知"
+    # 超时后仍未结束的真实采集线程 (类级共享), 反复超时时防止无限堆积
+    _orphan_workers: ClassVar[set[threading.Thread]] = set()
+    _orphan_lock: ClassVar[threading.Lock] = threading.Lock()
+    #: 允许同时存在的超时遗留线程上限
+    MAX_ORPHAN_WORKERS: ClassVar[int] = 3
+
+    @classmethod
+    def _prune_orphans(cls) -> int:
+        """清理已结束的遗留线程, 返回仍在运行的线程数 (所有子类共享一份登记表)"""
+        with BaseScraper._orphan_lock:
+            BaseScraper._orphan_workers = {t for t in BaseScraper._orphan_workers if t.is_alive()}
+            return len(BaseScraper._orphan_workers)
 
     def __init__(self, session: AntiCrawlSession | None = None) -> None:
         self.cfg = get_config().crawl
@@ -115,6 +127,10 @@ class BaseScraper(ABC):
             # 未启用超时控制
             return self._do_search(keyword, limit)
 
+        # 已有太多超时遗留线程时尚未停止时, 不再启动新的真实采集
+        if self._prune_orphans() >= self.MAX_ORPHAN_WORKERS:
+            raise TimeoutError("too_many_pending_crawls")
+
         holder: dict[str, Any] = {}
 
         def _worker() -> None:
@@ -122,13 +138,22 @@ class BaseScraper(ABC):
                 holder["products"] = self._do_search(keyword, limit)
             except BaseException as e:
                 holder["error"] = e
+            finally:
+                with BaseScraper._orphan_lock:
+                    BaseScraper._orphan_workers.discard(worker)
 
         worker = threading.Thread(target=_worker, name=f"crawl-{self.platform}", daemon=True)
         worker.start()
         worker.join(timeout)
 
         if worker.is_alive():
-            # 超时: 该线程被丢弃 (daemon=True, 不阻塞进程退出)
+            # 超时: 登记并跟踪该线程直到它结束, 同时置位取消事件, 让它的
+            # 退避/请求间隔立即中断、下一轮请求不再发出, 而非放任它继续重试。
+            with BaseScraper._orphan_lock:
+                BaseScraper._orphan_workers.add(worker)
+            cancel = getattr(self.session, "cancel", None)
+            if cancel is not None:
+                cancel()
             raise TimeoutError(f"real_crawl_timeout={timeout}s")
 
         if "error" in holder:

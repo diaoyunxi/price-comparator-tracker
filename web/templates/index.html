@@ -222,6 +222,17 @@
             '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
         })[c]);
     }
+    // 商品链接来自外部页面解析, 只接受 http/https 绝对地址,
+    // 避免 javascript:/data: 等混合大小写 scheme 进入 href 导致点击执行脚本
+    function safeUrl(u) {
+        if (!u) return '';
+        try {
+            const parsed = new URL(String(u));
+            return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.href : '';
+        } catch (e) {
+            return '';
+        }
+    }
 
     // ============================================================
     // 渲染结果
@@ -297,12 +308,13 @@
             const finalPriceCell = (p.final_price > 0)
                 ? `<span style="color:#4ECDC4">¥${p.final_price.toFixed(2)}</span>`
                 : '<span style="color:var(--text-muted)">N/A</span>';
+            const productHref = safeUrl(p.url);
             return `
-                <tr data-url-hash="${p.url_hash || ''}" style="cursor: pointer;">
+                <tr data-url-hash="${escapeHtml(p.url_hash || '')}" style="cursor: pointer;">
                     <td>${i + 1}</td>
                     <td>${platformTag(p.platform)}</td>
                     <td class="title-cell">
-                        ${p.url ? `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener">${escapeHtml(p.title)}</a>` : escapeHtml(p.title)}
+                        ${productHref ? `<a href="${escapeHtml(productHref)}" target="_blank" rel="noopener">${escapeHtml(p.title)}</a>` : escapeHtml(p.title)}
                         ${mockTag}
                     </td>
                     <td class="price">${fmtPrice(p.price)}</td>

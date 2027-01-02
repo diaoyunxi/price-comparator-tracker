@@ -263,7 +263,8 @@ body {
 .platform-tag.jd { background: var(--jd); }
 .platform-tag.taobao { background: var(--taobao); }
 .platform-tag.pdd { background: var(--pdd); }
-.platform-tag.suning { background: var(--suning); }
+/* 亮黄底配白字对比度不足 (约 2.15:1), 改用深色文字 */
+.platform-tag.suning { background: var(--suning); color: #111; }
 .platform-tag.mock { background: var(--mock); }
 
 .price { font-weight: 600; color: var(--accent); }

@@ -89,11 +89,19 @@ def generate() -> dict:
 
 
 def main() -> int:
+    import os
+    import tempfile
+
     result = generate()
-    SAMPLE_RESULT.write_text(
-        json.dumps(result, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    # 先写同目录临时文件再 os.replace: 多个进程/请求并发生成时不会留下半截 JSON
+    fd, tmp = tempfile.mkstemp(prefix=f".{SAMPLE_RESULT.name}.", dir=str(SAMPLE_RESULT.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(result, ensure_ascii=False, indent=2))
+        os.replace(tmp, SAMPLE_RESULT)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
     print(f"已生成示例结果: {SAMPLE_RESULT}")
     print(f"  关键词: {result['keyword']}")
     print(f"  商品数: {result['total']}")

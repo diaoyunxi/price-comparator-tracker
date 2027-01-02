@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from bs4 import BeautifulSoup
 
@@ -55,6 +55,25 @@ _DATASKU_SEP = "|"
 # 商品链接中的 SKU ID
 _SKU_RE = re.compile(r"/(\d{6,})\.html")
 
+# 商品详情链接只允许苏宁自有域名 (大小写不敏感), 防止页面里被注入的
+# javascript:/data: 等混合大小写 scheme 直接进入前端 href。
+_ALLOWED_PRODUCT_HOSTS = frozenset({"suning.com", "product.suning.com", "www.suning.com"})
+
+
+def _normalize_product_url(href: str) -> str:
+    """只接受苏宁域名的绝对 HTTPS 商品链接, 其余返回空串"""
+    raw = (href or "").strip()
+    if not raw:
+        return ""
+    candidate = f"https:{raw}" if raw.startswith("//") else raw
+    parsed = urlparse(candidate)
+    if parsed.scheme.lower() != "https":
+        return ""
+    host = (parsed.hostname or "").lower()
+    if host not in _ALLOWED_PRODUCT_HOSTS and not host.endswith(".suning.com"):
+        return ""
+    return candidate
+
 
 class SuningScraper(BaseScraper):
     """苏宁易购爬虫"""
@@ -73,7 +92,8 @@ class SuningScraper(BaseScraper):
         Returns:
             Product 列表 (空表示失败)
         """
-        url = SEARCH_URL.format(keyword=quote(keyword))
+        # safe="" 一并转义 "/" : 否则含斜杠的关键词会被拆成多个 URL 路径段
+        url = SEARCH_URL.format(keyword=quote(keyword, safe=""))
         result = self.session.get(url, platform="suning", referer="https://www.suning.com/")
         self._sleep()
         if not result.success:
@@ -161,13 +181,11 @@ class SuningScraper(BaseScraper):
         if not title:
             return None
 
-        # 链接与 SKU
+        # 链接与 SKU: 只接受苏宁域名的绝对 HTTPS 链接 (大小写不敏感校验)
         url = ""
         link = box.select_one("a[href*='product.suning.com']")
         if link is not None:
-            href = (link.get("href") or "").strip()
-            if href and not href.startswith("javascript"):
-                url = href if href.startswith("http") else f"https:{href}"
+            url = _normalize_product_url(link.get("href") or "")
         sku_id = ""
         m = _SKU_RE.search(url)
         if m:
@@ -186,15 +204,15 @@ class SuningScraper(BaseScraper):
         if shop_el is not None:
             shop = shop_el.get_text(strip=True)
 
-        # 评价数 (苏宁不直接给销量, 评价数作参考)
-        # 传整段文案给 parse_sales, 由它解析 "2.3万" / "1500" 等单位,
-        # 不能只取首段整数 (否则 "2.3万评价" 会变成 2)
-        sales = -1
+        # 评价数 ≠ 销量: 苏宁不直接给销量, 评价数单独存 review_count,
+        # 不写进 Product.sales (否则平台统计与推荐评分会把评价当成已售件数)。
+        # 传整段文案给 parse_sales 解析 "2.3万" / "1500" 等单位, 不能只取首段整数。
+        review_count = -1
         comment_el = box.select_one(".info-evaluate a")
         if comment_el is not None:
             text = comment_el.get_text(strip=True)
             if text:
-                sales = parse_sales(text)
+                review_count = parse_sales(text)
 
         part_number, vendor = _split_datasku(datasku)
 
@@ -202,7 +220,8 @@ class SuningScraper(BaseScraper):
             platform=self.platform,
             title=title,
             price=-1.0,
-            sales=sales,
+            sales=-1,
+            review_count=review_count,
             shop=shop,
             shop_rating=-1.0,
             url=url,
@@ -232,7 +251,9 @@ class SuningScraper(BaseScraper):
         payload = ",".join(
             _price_segment(it["part_number"], it["brand_id"], it["mdm_group_id"], it["vendor"]) for it in batch
         )
-        url = PRICE_API.format(payload=payload, city="025", callback=PRICE_CALLBACK)
+        # 城市码影响报价与可售性, 允许按目标地区配置 (默认 025 = 南京)
+        city = getattr(getattr(self, "cfg", None), "suning_city_code", "025") or "025"
+        url = PRICE_API.format(payload=payload, city=city, callback=PRICE_CALLBACK)
         result = self.session.get(url, platform="suning", referer="https://search.suning.com/")
         self._sleep()
         if not result.success:
@@ -244,13 +265,24 @@ class SuningScraper(BaseScraper):
             logger.warning("[%s] 价格接口未返回可解析数据", self.platform)
             return
 
-        by_part = {it["part_number"]: it for it in batch}
+        # 同一商品编码可能对应多个商家 (自营 + 第三方), 键必须带上商家编码,
+        # 否则先出现的 listing 会独占价格、其余拿不到或被套上别家的价格。
+        by_key: dict[tuple[str, str], list[dict]] = {}
+        for it in batch:
+            by_key.setdefault((it["part_number"], it["vendor"]), []).append(it)
         for row in prices:
             part = str(row.get("cmmdtyCode", "")).strip()
-            item = by_part.get(part)
-            if item is None:
-                continue
-            self._apply_price(item["product"], row)
+            row_vendor = str(row.get("vendorCode") or row.get("vendor") or "").strip()
+            if row_vendor:
+                matches = by_key.get((part, row_vendor), [])
+            else:
+                candidates = [its for (p, _), its in by_key.items() if p == part]
+                # 响应没有商家编码时, 只有唯一候选组才能安全回填
+                matches = candidates[0] if len(candidates) == 1 else []
+                if len(candidates) > 1:
+                    logger.debug("[%s] 价格行缺少商家编码且存在多个商家, 跳过: %s", self.platform, part)
+            for item in matches:
+                self._apply_price(item["product"], row)
 
     def _parse_price_response(self, text: str) -> list[dict]:
         """解析 JSONP 响应为价格条目列表"""
@@ -290,7 +322,7 @@ class SuningScraper(BaseScraper):
 
             hint = Promotion(
                 type="other",
-                name=f"到手价 ¥{arrival:g}",
+                name=f"到手价 ¥{arrival:.2f}",
                 discount=0.0,
                 source="price_api",
                 detail=f"final_hint={arrival}",
@@ -301,7 +333,9 @@ class SuningScraper(BaseScraper):
                 # 卡片已有优惠: 把接口到手价作为附加 hint 并入 detail,
                 # 交给 apply_final_price 与卡片优惠比较取更优 (min)。
                 # 不走 "另有:" 通道, 避免被当成可叠加的减免额重复计入。
-                product.coupon.detail = f"{product.coupon.detail} | final_hint={arrival:g}"
+                # 用 str(float) 而非 :g —— :g 只留 6 位有效数字, 会把
+                # 12345.67 写成 12345.7, 下游无法恢复分位。
+                product.coupon.detail = f"{product.coupon.detail} | {hint.detail}"
 
 
 # ---------------------------------------------------------------------------

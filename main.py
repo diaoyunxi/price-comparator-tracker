@@ -20,12 +20,14 @@ API:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import re
 import sys
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -52,12 +54,33 @@ logger = logging.getLogger("web")
 
 
 # ---------------------------------------------------------------------------
+# 生命周期 (替代已弃用的 @app.on_event)
+# ---------------------------------------------------------------------------
+_background_tasks: set[asyncio.Task] = set()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """启动定期清理任务, 关闭时取消, 避免后台任务泄漏"""
+    task = asyncio.create_task(_periodic_cleanup())
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    try:
+        yield
+    finally:
+        task.cancel()
+        for pending in tuple(_background_tasks):
+            pending.cancel()
+
+
+# ---------------------------------------------------------------------------
 # 初始化
 # ---------------------------------------------------------------------------
 app = FastAPI(
     title="电商商品价格自动化采集与对比工具",
     version=read_version(),
-    description="按关键词采集京东/淘宝/拼多多商品, 清洗去重, 性价比推荐, 趋势图",
+    description=f"按关键词采集 {'/'.join(get_config().platforms.values())} 商品, 清洗去重, 性价比推荐, 趋势图",
+    lifespan=lifespan,
 )
 
 TEMPLATES_DIR = PROJECT_ROOT / "web" / "templates"
@@ -100,6 +123,30 @@ class TaskStore:
         }
         return task_id
 
+    async def try_create(
+        self, keyword: str, platforms: list, limit: int, use_mock: bool, max_concurrent: int
+    ) -> str | None:
+        """在一个锁内完成并发检查与任务登记, 避免 TOCTOU 让多个请求同时越过上限。"""
+        async with self._lock:
+            active = sum(1 for t in self.tasks.values() if t["status"] in ("pending", "running"))
+            if active >= max_concurrent:
+                return None
+            task_id = uuid.uuid4().hex[:12]
+            self.tasks[task_id] = {
+                "task_id": task_id,
+                "keyword": keyword,
+                "platforms": platforms,
+                "limit": limit,
+                "use_mock": use_mock,
+                "status": "pending",
+                "progress": 0,
+                "started_at": time.time(),
+                "finished_at": None,
+                "error": None,
+                "result": None,
+            }
+            return task_id
+
     async def update(self, task_id: str, **fields) -> None:
         if task_id in self.tasks:
             self.tasks[task_id].update(fields)
@@ -132,16 +179,6 @@ async def _periodic_cleanup() -> None:
         count = await tasks_store.cleanup()
         if count:
             logger.debug("已清理 %d 个过期任务", count)
-
-
-_background_tasks: set[asyncio.Task] = set()
-
-
-@app.on_event("startup")
-async def _start_cleanup() -> None:
-    task = asyncio.create_task(_periodic_cleanup())
-    _background_tasks.add(task)
-    task.add_done_callback(_background_tasks.discard)
 
 
 # ---------------------------------------------------------------------------
@@ -242,26 +279,35 @@ async def _run_crawl_task(task_id: str, req: CrawlRequest) -> None:
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     """首页"""
-    # 兼容新旧 Starlette API:
-    # 旧版: TemplateResponse(name, context)  (context 含 request)
-    # 新版: TemplateResponse(request, name, context)
+    # 按签名一次性判定新旧 Starlette API, 不用 try/except TypeError ——
+    # 后者会把模板内部渲染抛出的 TypeError 误判成"旧版 API"再调用一次。
+    _params = inspect.signature(templates.TemplateResponse).parameters
+    new_api = "request" in _params or "name" not in _params
+    context = {"version": read_version(), "platforms": get_config().platforms}
+    if new_api:
+        return templates.TemplateResponse(request, "index.html", context)
+    return templates.TemplateResponse("index.html", {"request": request, **context})
+
+
+_sample_lock = asyncio.Lock()
+
+
+def _sample_payload():
+    """读取示例产物, 出错时只记录日志, 不把本地路径/异常细节回显给客户端。"""
     try:
-        # 优先新版 API
-        return templates.TemplateResponse(
-            request,
-            "index.html",
-            {"version": read_version(), "platforms": get_config().platforms},
-        )
-    except TypeError:
-        pass  # TODO: add proper error handling
-        return templates.TemplateResponse(
-            "index.html",
-            {
-                "request": request,
-                "version": read_version(),
-                "platforms": get_config().platforms,
-            },
-        )
+        result = json.loads(SAMPLE_RESULT.read_text(encoding="utf-8"))
+        raw = json.loads(SAMPLE_PRODUCTS.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, FileNotFoundError, OSError, KeyError) as e:
+        logger.warning("示例数据读取失败: %s", e)
+        return JSONResponse({"error": "sample_not_ready: 示例数据暂不可用"}, status_code=500)
+    return {
+        "raw": {
+            "keyword": raw["keyword"],
+            "platforms": raw["platforms"],
+            "products": raw["products"],
+        },
+        "result": result,
+    }
 
 
 @app.get("/api/sample")
@@ -272,9 +318,11 @@ async def api_sample():
     若 sample_result.json 不存在, 自动生成。
     """
     if not SAMPLE_RESULT.exists():
+        async with _sample_lock:
+            # 双检: 其它并发请求可能已生成完成
+            if SAMPLE_RESULT.exists():
+                return _sample_payload()
         try:
-            import asyncio
-
             proc = await asyncio.create_subprocess_exec(
                 sys.executable,
                 str(PROJECT_ROOT / "tools" / "gen_sample.py"),
@@ -284,7 +332,7 @@ async def api_sample():
             )
             try:
                 _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
-            except asyncio.TimeoutError as exc:
+            except TimeoutError as exc:
                 proc.kill()
                 await proc.wait()
                 raise TimeoutError("gen_sample.py 执行超时 (30s)") from exc
@@ -295,19 +343,7 @@ async def api_sample():
             logger.warning("自动生成示例失败: %s", e)
             return JSONResponse({"error": "sample_not_ready: 示例数据生成失败，请稍后重试"}, status_code=500)
 
-    try:
-        result = json.loads(SAMPLE_RESULT.read_text(encoding="utf-8"))
-        raw = json.loads(SAMPLE_PRODUCTS.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, FileNotFoundError, OSError) as e:
-        return JSONResponse({"error": f"sample_not_ready: {e}"}, status_code=500)
-    return {
-        "raw": {
-            "keyword": raw["keyword"],
-            "platforms": raw["platforms"],
-            "products": raw["products"],
-        },
-        "result": result,
-    }
+    return _sample_payload()
 
 
 @app.post("/api/crawl")
@@ -331,17 +367,16 @@ async def api_crawl(req: CrawlRequest):
     if req.limit < 1 or req.limit > 100:
         raise HTTPException(400, "limit 必须在 1-100 之间")
 
-    # 任务并发限制
-    running = sum(1 for t in tasks_store.tasks.values() if t["status"] == "running")
-    if running >= cfg.web.max_concurrent_tasks:
-        raise HTTPException(429, f"已有 {running} 个任务在跑, 稍后再试")
-
-    task_id = await tasks_store.create(
+    # 任务并发限制: 检查与登记在同一把锁内完成, 防止并发请求同时越过上限
+    task_id = await tasks_store.try_create(
         keyword=keyword,
         platforms=req.platforms,
         limit=req.limit,
         use_mock=req.use_mock,
+        max_concurrent=cfg.web.max_concurrent_tasks,
     )
+    if task_id is None:
+        raise HTTPException(429, "后台采集任务已达并发上限, 稍后再试")
     task = asyncio.create_task(_run_crawl_task(task_id, req))
     tasks_store._bg_tasks[task_id] = task
     task.add_done_callback(lambda t, tid=task_id: tasks_store._bg_tasks.pop(tid, None))
@@ -360,6 +395,8 @@ async def api_task(task_id: str):
 @app.get("/api/history")
 async def api_history(limit: int = 20):
     """历史关键词列表"""
+    if limit < 1 or limit > 100:
+        raise HTTPException(400, "limit 必须在 1-100 之间")
     return {
         "total_records": db.count_total(),
         "keywords": [{"keyword": k, "last_fetched": t} for k, t in db.list_keywords(limit)],

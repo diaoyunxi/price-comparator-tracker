@@ -77,7 +77,8 @@ def fetch_latest_release(owner: str = "", repo: str = GITHUB_REPO, timeout: int 
     # 在 try 之前初始化 raw_text, 避免异常处理中引用未定义变量
     raw_text = ""
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        # URL 由固定 GitHub API 地址拼接, 且上方已校验 scheme (CWE-918 / B310)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
             raw_text = resp.read().decode("utf-8")
             data = json.loads(raw_text)
         return data

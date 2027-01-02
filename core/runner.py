@@ -15,6 +15,7 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 
 from config import get_config
 from core.compare import (
@@ -156,13 +157,14 @@ def run_crawl(
     # 中标记该平台本次未取得真实数据 (可用 include_mock_in_results=True 恢复旧行为)。
     all_products: list[Product] = []
     mock_platforms: list[str] = []
-    # 被排除 Mock 的平台: 其 raw_results 仍保留 used_mock / error 标记,
-    # 但商品列表清空, 避免 Mock 商品经 JSON 导出 / API 响应重新流入。
-    excluded_mock: set[str] = set()
+    # 按**结果对象**记录被排除的 Mock: 同一平台可被重复请求 (CLI / API 只做
+    # 白名单过滤, 不去重), 若按平台名清空 products, 该平台成功的结果也会被
+    # 一起清空。这里用 id(r) 精确定位, 只清掉那条真正回退 Mock 的结果。
+    excluded_mock: set[int] = set()
     for r in raw_results:
         if r.used_mock and not use_mock and not cfg.crawl.include_mock_in_results:
             mock_platforms.append(r.platform)
-            excluded_mock.add(r.platform)
+            excluded_mock.add(id(r))
             logger.warning(
                 "[%s] 真实采集失败, Mock 数据不计入结果 (该平台本次无真实报价): %s",
                 r.platform,
@@ -177,9 +179,12 @@ def run_crawl(
     # 4. 入库历史
     if db is not None:
         try:
-            db.save_products(keyword, cleaned)
+            # 商品快照与采集元数据共用同一时间戳, 让"最近一次采集是否有报价"
+            # 的判定不受两次 datetime.now() 的秒级差影响。
+            batch_time = datetime.now(UTC).isoformat(timespec="seconds")
+            db.save_products(keyword, cleaned, fetched_at=batch_time)
             for r in raw_results:
-                db.save_meta(keyword, r.platform, r.used_mock, r.error, r.elapsed)
+                db.save_meta(keyword, r.platform, r.used_mock, r.error, r.elapsed, created_at=batch_time)
             # 自动清理超期数据，防止数据库无限增长
             if cfg.db.retention_days > 0:
                 deleted = db.cleanup_old(cfg.db.retention_days)
@@ -203,10 +208,8 @@ def run_crawl(
         platforms=platforms,
         started_at=started_at,
         elapsed=elapsed,
-        raw_results=[
-            {**r.to_dict(), "products": []} if r.platform in excluded_mock else r.to_dict() for r in raw_results
-        ],
-        mock_platforms=mock_platforms,
+        raw_results=[{**r.to_dict(), "products": []} if id(r) in excluded_mock else r.to_dict() for r in raw_results],
+        mock_platforms=list(dict.fromkeys(mock_platforms)),
         products=cleaned,
         clean_stats=clean_stats,
         platform_stats=plat_stats,

@@ -71,12 +71,12 @@ class AntiCrawlRetryTest(unittest.TestCase):
         """全部重试失败时不应再为最后一次尝试做无意义的退避。"""
         session = _session(max_retries=3)
         session.session.request = lambda **kwargs: _response(403)
-        with patch("core.anti_crawl.time.sleep") as sleep:
+        with patch("core.anti_crawl._cancel_wait") as wait:
             result = session.get("https://example.com")
 
         self.assertFalse(result.success)
         self.assertEqual(result.error, "captcha_triggered")
-        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(wait.call_count, 2, "最后一次尝试之后不应再退避")
 
 
 class AntiCrawlCaptchaOutcomeTest(unittest.TestCase):

@@ -1,5 +1,5 @@
 # 电商商品价格自动化采集与对比工具 - 依赖清单
-# Python 3.14 (原注释为 3.8+，建议同步更新)
+# Python 3.11+ (与 CI 矩阵 3.11/3.12、pyproject target-version 保持一致)
 
 # Web 框架
 fastapi==0.168.4
@@ -28,3 +28,4 @@ rich==14.2.0
 # 工具
 python-dateutil==4.0.0
 fake-useragent==2.2.0
+PyYAML>=6.0  # config.local.yaml 覆盖配置所必需

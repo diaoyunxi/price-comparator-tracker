@@ -209,12 +209,14 @@ class TestParseSearchPage:
     def test_review_count_keeps_unit(self, scraper):
         """评价数应保留单位: "2.3万评价" -> 23000, 不能变成 2"""
         items = scraper._parse_search_page(SEARCH_HTML)
-        assert items[0]["product"].sales == 23000
+        assert items[0]["product"].review_count == 23000
+        assert items[0]["product"].sales == -1, "评价数不得冒充销量"
 
     def test_review_count_plain_integer(self, scraper):
         """纯数字评价数保持不变: "1500评价" -> 1500"""
         items = scraper._parse_search_page(SEARCH_HTML)
-        assert items[1]["product"].sales == 1500
+        assert items[1]["product"].review_count == 1500
+        assert items[1]["product"].sales == -1
 
 
 # ---------------------------------------------------------------------------
@@ -318,7 +320,7 @@ class TestApplyPrice:
         assert p.final_price == 259.0, f"到手价应为 259.0, 实际 {p.final_price}"
 
     def test_card_coupon_kept_when_better_than_arrival_price(self, scraper):
-        """卡片券比接口到手价更优时, 应保留更低的券后价"""
+        """卡片券可用且比接口到手价更优时, 应保留更低的券后价 (防券被丢弃)"""
         from core.dedup import apply_final_price
         from core.models import Promotion
 
@@ -331,10 +333,12 @@ class TestApplyPrice:
             detail="满300减50",
             min_spend=300.0,
         )
-        scraper._apply_price(p, {"price": "299.00", "arrivalPrice": "259.00"})
+        # 300 满足门槛: 券后 250 优于接口到手价 259。若卡片券被替换/丢弃,
+        # 结果会变成 259, 该断言即可检出回归。
+        scraper._apply_price(p, {"price": "300.00", "arrivalPrice": "259.00"})
+        assert p.coupon is not None and p.coupon.discount == 50.0
         apply_final_price(p)
-        # 满300门槛未达 (299 < 300), 该券不可用; 接口到手价 259 生效
-        assert p.final_price == 259.0
+        assert p.final_price == 250.0
 
 
 # ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@ Web 应用、CLI 与所有历史/趋势查询完全不可用。
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from config import DBConfig
 from core.database import Database
@@ -69,7 +69,7 @@ def test_price_trend_ignores_invalid_price_snapshots(tmp_path):
         Product(platform="jd", title="解析失败", price=-1.0, url=url),
     ]
     db.save_products("手机", products)
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
     url_hash = products[0].url_hash
 
     assert db.get_price_trend(url_hash, days=30) == [(today, 99.5)]

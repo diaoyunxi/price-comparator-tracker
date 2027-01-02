@@ -81,6 +81,8 @@ class CrawlConfig:
     include_mock_in_results: bool = False
     # 真实爬虫最大尝试时长 (秒), 超时则回退 Mock
     real_crawl_timeout: int = 60
+    # 苏宁价格接口城市码 (影响地区报价与可售性, 025 = 南京)
+    suning_city_code: str = "025"
 
 
 @dataclass

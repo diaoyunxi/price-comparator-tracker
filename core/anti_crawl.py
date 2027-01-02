@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -32,6 +33,26 @@ from urllib3.util.retry import Retry
 from config import CrawlConfig, get_config
 
 logger = logging.getLogger("anti_crawl")
+
+
+class CrawlCancelled(Exception):
+    """超时后取消仍未结束的采集线程, 让它尽快退出而不是继续发请求"""
+
+
+def _cancel_wait(event: threading.Event | None, seconds: float) -> None:
+    """可被取消事件打断的等待, 用于退避与请求间隔。
+
+    按小片 time.sleep 推进: 取消时最多再等一个分片, 同时保留 time.sleep
+    调用点, 便于测试中跳过真实等待。
+    """
+    step = 0.25
+    remaining = float(seconds)
+    while remaining > 0:
+        if event is not None and event.is_set():
+            raise CrawlCancelled("crawl_cancelled")
+        duration = min(step, remaining)
+        time.sleep(duration)
+        remaining -= duration
 
 
 # ---------------------------------------------------------------------------
@@ -232,6 +253,16 @@ class AntiCrawlSession:
 
         # 验证码识别 hook (用户可注入自定义识别函数)
         self.captcha_solver: Callable[[bytes], str] | None = None
+        # 由 BaseScraper 在真实采集超时时置位, 使遗留线程尽快停止发请求
+        self.cancel_event = threading.Event()
+
+    def cancel(self) -> None:
+        """请求停止该会话后续的所有等待与请求"""
+        self.cancel_event.set()
+
+    def _check_cancelled(self) -> None:
+        if self.cancel_event.is_set():
+            raise CrawlCancelled("crawl_cancelled")
 
     # ------------------------------------------------------------------
     # 公共 API
@@ -321,6 +352,7 @@ class AntiCrawlSession:
         attempts = max(1, self.cfg.max_retries)
         last_error = ""
         for attempt in range(1, attempts + 1):
+            self._check_cancelled()
             try:
                 resp = self.session.request(
                     method=method,
@@ -376,10 +408,14 @@ class AntiCrawlSession:
                         self._backoff(attempt)
                         continue
                     break
-                # 5xx 服务端错误, 纳入重试逻辑 (退避后重试)
-                if 500 <= resp.status_code < 600:
+                # 429 限流与 5xx 服务端错误都纳入外层重试 (退避后重试)。
+                # raise_on_status=False 让适配器重试用尽后返回最终响应而不是抛 RetryError,
+                # 此时外层仍有剩余尝试次数, 不能把 429 当终止错误。
+                if resp.status_code == 429 or 500 <= resp.status_code < 600:
                     last_error = f"http_{resp.status_code}"
-                    logger.warning("[%s] 第 %d 次请求服务端错误 (%d): %s", platform, attempt, resp.status_code, url)
+                    logger.warning(
+                        "[%s] 第 %d 次请求限流/服务端错误 (%d): %s", platform, attempt, resp.status_code, url
+                    )
                     if attempt < attempts:
                         self._backoff(attempt)
                         continue
@@ -412,7 +448,7 @@ class AntiCrawlSession:
         delay = self.cfg.backoff_base * (2 ** (attempt - 1))
         delay = min(delay + random.uniform(0, 1.5), 30.0)  # noqa: S311
         logger.debug("退避 %.2fs", delay)
-        time.sleep(delay)
+        _cancel_wait(self.cancel_event, delay)
 
     @staticmethod
     def _looks_like_captcha(resp) -> bool:
@@ -508,13 +544,14 @@ class AntiCrawlSession:
         """请求间随机延迟 (2-5s + 抖动)"""
         delay = random.uniform(self.cfg.request_delay_min, self.cfg.request_delay_max)  # noqa: S311
         delay += random.uniform(0, 0.8)  # noqa: S311
-        time.sleep(delay)
+        _cancel_wait(self.cancel_event, delay)
 
 
 __all__ = [
     "USER_AGENTS",
     "AntiCrawlSession",
     "CookiePool",
+    "CrawlCancelled",
     "ProxyPool",
     "RequestResult",
     "default_headers",

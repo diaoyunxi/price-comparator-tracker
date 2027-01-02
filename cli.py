@@ -3,7 +3,7 @@
 电商商品价格自动化采集与对比工具 - 命令行入口
 
 功能:
-- 按关键词批量采集京东/淘宝/拼多多商品
+- 按关键词批量采集已配置平台 (京东/淘宝/拼多多/苏宁易购) 商品
 - 自动清洗去重排序
 - 性价比推荐
 - 生成 CSV/JSON 导出
@@ -470,7 +470,11 @@ def build_parser() -> argparse.ArgumentParser:
     # search
     p_search = sub.add_parser("search", help="按关键词采集并对比")
     p_search.add_argument("keyword", help="搜索关键词")
-    p_search.add_argument("--platforms", default="", help="平台列表 (逗号分隔), 默认全部: jd,taobao,pdd")
+    p_search.add_argument(
+        "--platforms",
+        default="",
+        help=f"平台列表 (逗号分隔), 默认全部: {','.join(get_config().platforms)}",
+    )
     p_search.add_argument(
         "--limit",
         type=int,
