@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 def _norm_title(s: str) -> str:
@@ -67,7 +67,9 @@ class Product:
     coupon_rate: float = 0.0  # 优惠率 (0~1), 用于展示 "省 xx%"; coupon.discount / price
 
     # 运行时附加字段 (不入库)
-    fetched_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    fetched_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
+    # 评价数 (≠ 销量): 部分平台只给评价数, 不得混入 sales 参与统计与评分
+    review_count: int = -1
 
     # ------------------------------------------------------------------
     # 派生属性
@@ -121,7 +123,8 @@ class Product:
             coupon=coupon,
             final_price=float(d.get("final_price", -1)),
             coupon_rate=float(d.get("coupon_rate", 0.0)),
-            fetched_at=d.get("fetched_at", datetime.now(timezone.utc).isoformat(timespec="seconds")),
+            fetched_at=d.get("fetched_at", datetime.now(UTC).isoformat(timespec="seconds")),
+            review_count=int(d.get("review_count", -1)),
         )
 
 

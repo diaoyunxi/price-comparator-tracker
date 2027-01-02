@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -33,7 +33,7 @@ def _meta_count(db: Database) -> int:
 
 def test_cleanup_old_also_removes_expired_crawl_meta(tmp_path):
     db = _db(tmp_path)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     old = (now - timedelta(days=60)).isoformat(timespec="seconds")
     recent = (now - timedelta(days=1)).isoformat(timespec="seconds")
     _insert_meta(db, old)
@@ -59,7 +59,7 @@ def test_cleanup_old_also_removes_expired_crawl_meta(tmp_path):
 
 def test_cleanup_disabled_keeps_meta(tmp_path):
     db = _db(tmp_path)
-    _insert_meta(db, (datetime.now(timezone.utc) - timedelta(days=90)).isoformat(timespec="seconds"))
+    _insert_meta(db, (datetime.now(UTC) - timedelta(days=90)).isoformat(timespec="seconds"))
     assert db.cleanup_old(0) == 0
     assert _meta_count(db) == 1
     db.close()

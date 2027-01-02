@@ -144,6 +144,23 @@ _VOUCHER_AMOUNT = re.compile(
 )
 # 立减文案
 _DIRECT_REDUCTION = re.compile(r"立减\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*元?", re.IGNORECASE)
+# 已知到手价 hint: detail 中的 "final_hint=80"
+# 同一商品可能带多个 hint (如卡片文案的 "券后X" 与价格接口的 arrivalPrice),
+# 此时取其中最低的有效值 (最优到手价)。
+_FINAL_HINT_RE = re.compile(r"final_hint=([\d.]+)")
+
+
+def _final_hint_values(detail: str) -> list[float]:
+    """提取 detail 中所有已知到手价 hint 值 (非法数值忽略)"""
+    if not detail:
+        return []
+    out: list[float] = []
+    for m in _FINAL_HINT_RE.finditer(detail):
+        try:
+            out.append(float(m.group(1)))
+        except ValueError:
+            continue
+    return out
 
 
 def _eligible_candidates(p: Product) -> list[Promotion]:
@@ -268,9 +285,11 @@ def _hint_candidate(p: Product) -> Promotion:
     hint_m = re.search(r"final_hint=([\d.]+)", p.coupon.detail) if p.coupon else None
     if not hint_m:
         return Promotion(type="other", name="final_hint", discount=0.0, source="page")
-    hint_val = float(hint_m.group(1))
-    if not (0 < hint_val < p.price):
+    # 多个 hint 时取最低的有效值 (最优到手价)
+    hints = [v for v in _final_hint_values(p.coupon.detail) if 0 < v < p.price]
+    if not hints:
         return Promotion(type="other", name="final_hint", discount=0.0, source="page")
+    hint_val = min(hints)
     already = "already_applied" in p.coupon.detail
     detail = "final_hint=" + hint_m.group(1) + (" | already_applied" if already else "")
     return Promotion(
@@ -305,15 +324,16 @@ def apply_final_price(p: Product) -> None:
     cands = _eligible_candidates(p)
 
     # 已知到手价 hint (0 < hint < price); 与最优券结果比较取更优
+    # 商品可能带多个 hint (卡片 "券后X" + 价格接口 arrivalPrice), 取最低的有效值,
+    # 保证 "两者都有时用更优的那个到手价"。
     # already_applied 时 hint 即价格元素展示的到手价 (可等于 p.price), 放宽上界为 v <= price
-    hint_m = re.search(r"final_hint=([\d.]+)", p.coupon.detail)
     already_applied = "already_applied" in p.coupon.detail
     hint_val = -1.0
-    if hint_m:
-        v = float(hint_m.group(1))
+    for v in sorted(_final_hint_values(p.coupon.detail)):
         ok = 0 < v <= p.price if already_applied else 0 < v < p.price
         if ok:
             hint_val = v
+            break
 
     # 价格元素本身即到手价 (券后X): 卡片上的券已计入该价, 不再二次减免,
     # 直接取 hint 作为 final_price (避免"已折价再减券"的口径污染)

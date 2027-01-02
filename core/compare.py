@@ -78,6 +78,9 @@ THRESHOLD_PRICE_MID = 0.4  # 价格归一化 >= 此值视为 "价格适中"
 THRESHOLD_SALES_HIGH = 0.6  # 销量归一化 >= 此值视为 "销量领先"
 THRESHOLD_RATING_HIGH = 0.7  # 评分归一化 >= 此值视为 "店铺评分高"
 
+# 维度缺失时的中性填充值 (未知 ≠ 最差, 也不应优于真实数据)
+NEUTRAL_SCORE = 0.5
+
 
 def compute_recommendations(
     products: list[Product],
@@ -90,6 +93,21 @@ def compute_recommendations(
     综合得分 = 价格归一化(越低越好) * 0.45
             + 销量归一化(越高越好) * 0.30
             + 店铺评分归一化(越高越好) * 0.25
+
+    缺失维度 (price<=0 / sales<0 / shop_rating<0) 的处理:
+    - 不再用虚构的 0 分填补缺失维度 —— 0 分等于“该维度最差”, 会把缺数据的
+      商品排在后面, 同时把有数据的商品也压低。
+    - 每个维度独立归一化: 只用**实际存在该维度**的商品算 min/max,
+      避免缺失维度 (如 shop_rating=-1.0) 把有效商品挤出样本。
+    - 参与打分的维度中, 缺少该维度的商品用中性值 NEUTRAL_SCORE 填充
+      (未知 ≠ 最差, 也不应优于真实数据)。
+    - 该维度所有有效样本值相同 (含只有 1 个样本) 时无区分度: 辅助维度
+      (销量/评分) 整体不参与打分, 权重按剩余维度重新归一化; 价格维度统一记
+      中性分。否则 min-max 会把全体填成 0.0, 等于宣称“该维度所有人都是最差”,
+      既压低全部得分, 又会误伤唯一有数据的商品。
+    - 分母为所有参与打分的维度权重之和, 对全部商品一致, 避免数据更少的商品
+      反而因分母更小而得高分。
+    - 无有效价格的商品 (price<=0) 不参与打分, 记 0 分并排在最后 (保持原有行为)。
 
     Args:
         products: 商品列表 (需已清洗)
@@ -109,45 +127,77 @@ def compute_recommendations(
     if not products:
         return []
 
-    # 筛选三个维度都有效的产品（避免不同子集导致统计偏差）
-    valid_products = [p for p in products if p.price > 0 and p.sales >= 0 and p.shop_rating >= 0]
-    prices = [p.price for p in valid_products]
-    sales = [p.sales for p in valid_products]
-    ratings = [p.shop_rating for p in valid_products]
+    # 价格是唯一必需维度: 无有效价格 (price<=0) 的商品不参与打分, 记 0 分
+    priced = [p for p in products if p.price > 0]
+    if not priced:
+        # 全部商品价格均无效: 无法比较优劣, 但仍保持原有行为 (返回 0 分条目),
+        # 而不是静默丢弃商品。
+        return [
+            Recommendation(
+                product=p,
+                score=0.0,
+                rank=rank,
+                reason="综合表现均衡",
+            )
+            for rank, p in enumerate(products[:top_n], start=1)
+        ]
 
-    # 建立产品对象(id) -> 归一化值 的字典映射, 避免过滤后列表索引与原 products 不对应
-    # normalize 与 valid_products 一一对应，strict=True 显式声明该等长不变量
-    price_map: dict[int, float] = {}
-    if prices:
-        for p, nv in zip(valid_products, normalize(prices, invert=True), strict=True):
-            price_map[id(p)] = nv
+    # 逐维度独立归一化:
+    # - 无区分度的维度 (所有有效值相同, 含只有 1 个样本) 无优劣信息:
+    #   销量/评分这类辅助维度整体不参与打分, 权重按剩余维度重新归一化;
+    #   价格是必需维度, 统一记中性分 (无法区分优劣, 但不应把得分归零)。
+    #   若不这样处理, min-max 会把全体填成 0.0, 等于宣称“该维度所有人都是最差”,
+    #   既压低全部得分, 又会误伤唯一有数据的商品。
+    # - 参与打分的维度中, 缺少该维度的商品用中性值 NEUTRAL_SCORE 填充
+    #   (未知 ≠ 最差, 也不应优于真实数据)。
+    price_scores = _dimension_scores(priced, lambda p: p.price, invert=True, flat="neutral")
+    sales_scores = _dimension_scores(priced, lambda p: float(p.sales) if p.sales >= 0 else None)
+    rating_scores = _dimension_scores(priced, lambda p: p.shop_rating if p.shop_rating >= 0 else None)
 
-    sales_map: dict[int, float] = {}
-    if sales:
-        for p, nv in zip(valid_products, normalize(sales, invert=False), strict=True):
-            sales_map[id(p)] = nv
+    # 参与打分的维度 (无有效样本或无区分度的辅助维度直接不参与)
+    dims = [
+        ("price", price_scores, w["price"]),
+        ("sales", sales_scores, w["sales"]),
+        ("rating", rating_scores, w["rating"]),
+    ]
+    used = [(name, scores, weight) for name, scores, weight in dims if scores is not None and weight > 0]
+    if not used:
+        # 没有任何可用的打分维度: 无法评分
+        return []
 
-    rating_map: dict[int, float] = {}
-    if ratings:
-        for p, nv in zip(valid_products, normalize(ratings, invert=False), strict=True):
-            rating_map[id(p)] = nv
+    # 分母对所有商品一致: 参与打分的维度权重之和 (避免数据更少的商品
+    # 因分母更小反而得高分)
+    total_weight = sum(weight for _, _, weight in used)
 
     score_list: list[tuple] = []
     for idx, p in enumerate(products):
-        # 通过字典映射获取各维度归一化值, 缺失时默认 0.0
-        p_score = price_map.get(id(p), 0.0)
-        s_score = sales_map.get(id(p), 0.0)
-        r_score = rating_map.get(id(p), 0.0)
+        if p.price <= 0:
+            # 无有效价格的商品保持原有行为: 得 0 分并排在最后
+            score_list.append((idx, 0.0, 0.0, 0.0, 0.0))
+            continue
 
-        total = (p_score * w["price"] + s_score * w["sales"] + r_score * w["rating"]) * 100.0
-        score_list.append((idx, total, p_score, s_score, r_score))
+        total = 0.0
+        p_score = s_score = r_score = 0.0
+        for name, scores, weight in used:
+            # 参与打分但该商品缺该维度数据时, _dimension_scores 已填中性值
+            value = scores.get(id(p), NEUTRAL_SCORE)
+            total += value * weight
+            if name == "price":
+                p_score = value
+            elif name == "sales":
+                s_score = value
+            else:
+                r_score = value
+
+        score = (total / total_weight) * 100.0
+        score_list.append((idx, score, p_score, s_score, r_score))
 
     score_list.sort(key=lambda x: x[1], reverse=True)
 
     recs: list[Recommendation] = []
     for rank, (idx, score, ps, ss, rs) in enumerate(score_list[:top_n], start=1):
         p = products[idx]
-        # 生成推荐理由
+        # 生成推荐理由 (缺失维度不参与判定)
         reasons = []
         if ps >= THRESHOLD_PRICE_LOW:
             reasons.append("价格处于低位")
@@ -168,6 +218,50 @@ def compute_recommendations(
             )
         )
     return recs
+
+
+def _dimension_scores(
+    products: list[Product],
+    getter,
+    invert: bool = False,
+    flat: str = "skip",
+) -> dict[int, float] | None:
+    """
+    按单一维度计算归一化得分, 返回 {id(product): 得分}
+
+    Args:
+        products: 商品列表 (均需有有效价格)
+        getter: 提取维度值的函数, 返回 None 表示该商品在此维度上无数据
+        invert: 是否反转 (True: 越小越好, 如价格)
+        flat: 所有有效值相同时 (无区分度) 的处理:
+            "skip"    -> 返回 None, 该维度不参与打分
+            "neutral" -> 全体记中性分 NEUTRAL_SCORE, 该维度仍参与打分
+
+    Returns:
+        id(product) -> 归一化得分 [0, 1];
+        该维度无任何有效样本时返回 None (表示该维度不参与打分)。
+        参与打分时, 缺少该维度的商品用中性值 NEUTRAL_SCORE 填充。
+    """
+    values = [(p, getter(p)) for p in products]
+    usable = [(p, v) for p, v in values if v is not None]
+    if not usable:
+        return None
+
+    nums = [v for _, v in usable]
+    lo, hi = min(nums), max(nums)
+    # 该维度所有有效样本值相同 (含只有 1 个样本) 时没有区分度:
+    # min-max 归一化会全体得 0.0, 等于把“唯一有数据的商品”判定为该维度最差。
+    if hi == lo:
+        if flat == "neutral":
+            return {id(p): NEUTRAL_SCORE for p, _ in values}
+        return None
+
+    normalized = normalize(nums, invert=invert)
+    scores = {id(p): nv for (p, _), nv in zip(usable, normalized, strict=True)}
+    # 缺少该维度的商品用中性值填充 (未知 ≠ 最差, 也不应优于真实数据)
+    for p, _ in values:
+        scores.setdefault(id(p), NEUTRAL_SCORE)
+    return scores
 
 
 def platform_stats(products: list[Product], platform_names: dict | None = None) -> list[PlatformStats]:

@@ -3,7 +3,7 @@
 电商商品价格自动化采集与对比工具 - 命令行入口
 
 功能:
-- 按关键词批量采集京东/淘宝/拼多多商品
+- 按关键词批量采集已配置平台 (京东/淘宝/拼多多/苏宁易购) 商品
 - 自动清洗去重排序
 - 性价比推荐
 - 生成 CSV/JSON 导出
@@ -116,15 +116,18 @@ def cmd_search(args: argparse.Namespace) -> int:
 
     db = Database() if not args.no_db else None
 
+    # --limit 未指定时取配置值 (config.local.yaml -> crawl.limit_per_platform)
+    limit = args.limit if args.limit else cfg.crawl.limit_per_platform
+
     print(f"\n[1/4] 关键词: {args.keyword}")
     print(f"[2/4] 平台: {', '.join(_platform_name(p) for p in platforms)} (共 {len(platforms)} 个)")
-    print(f"[3/4] 每平台采集: {args.limit} 条, 模式: {'Mock' if args.mock else '真实(失败回退Mock)'}")
+    print(f"[3/4] 每平台采集: {limit} 条, 模式: {'Mock' if args.mock else '真实(失败回退Mock)'}")
     print("[4/4] 开始采集...\n")
 
     result = run_crawl(
         keyword=args.keyword,
         platforms=platforms,
-        limit_per_platform=args.limit,
+        limit_per_platform=limit,
         use_mock=args.mock,
         db=db,
         parallel=not args.serial,
@@ -133,6 +136,8 @@ def cmd_search(args: argparse.Namespace) -> int:
     # ------------------------------------------------------------------
     # 1. 采集摘要
     # ------------------------------------------------------------------
+    # Mock 数据默认不计入结果, 因此“采集数”只统计真实报价;
+    # 被排除的平台显示 0, 并在下方提示未取得真实报价的平台。
     _render_table(
         ["平台", "采集数", "Mock回退", "耗时(s)", "错误"],
         [
@@ -156,6 +161,12 @@ def cmd_search(args: argparse.Namespace) -> int:
         f"\n清洗: 输入 {cs.get('input', 0)} -> 输出 {cs.get('output', 0)} "
         f"(无效价格 {cs.get('invalid_price', 0)}, 重复 {cs.get('duplicates', 0)})"
     )
+
+    # 提示: 真实采集失败的平台已回退 Mock, 但 Mock 数据不计入下方统计
+    # (避免模拟价被当成真实报价参与最低价 / 性价比推荐)
+    if result.mock_platforms:
+        names = ", ".join(_platform_name(p) for p in result.mock_platforms)
+        print(f"⚠ 以下平台本次未取得真实报价 (Mock 数据不计入统计): {names}")
 
     # ------------------------------------------------------------------
     # 3. 商品对比表 (按价格升序)
@@ -429,7 +440,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
     """使用 Mock 数据快速演示完整流程"""
     args.keyword = args.keyword or "蓝牙耳机"
     args.mock = True
-    args.limit = args.limit or 30
+    args.limit = args.limit or get_config().crawl.limit_per_platform
     args.show = args.show or 10
     args.chart = True
     args.no_db = False
@@ -459,8 +470,17 @@ def build_parser() -> argparse.ArgumentParser:
     # search
     p_search = sub.add_parser("search", help="按关键词采集并对比")
     p_search.add_argument("keyword", help="搜索关键词")
-    p_search.add_argument("--platforms", default="", help="平台列表 (逗号分隔), 默认全部: jd,taobao,pdd")
-    p_search.add_argument("--limit", type=int, default=30, help="每平台采集条数 (默认 30)")
+    p_search.add_argument(
+        "--platforms",
+        default="",
+        help=f"平台列表 (逗号分隔), 默认全部: {','.join(get_config().platforms)}",
+    )
+    p_search.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="每平台采集条数 (默认取 config.local.yaml 中的 crawl.limit_per_platform, 未配置则 30)",
+    )
     p_search.add_argument("--mock", action="store_true", help="仅使用 Mock 数据 (跳过真实爬虫)")
     p_search.add_argument("--serial", action="store_true", help="串行采集 (调试用)")
     p_search.add_argument("--show", type=int, default=10, help="展示前 N 条商品 (默认 10)")
@@ -486,7 +506,7 @@ def build_parser() -> argparse.ArgumentParser:
     # demo
     p_demo = sub.add_parser("demo", help="Mock 数据快速演示")
     p_demo.add_argument("--keyword", default="蓝牙耳机")
-    p_demo.add_argument("--limit", type=int, default=30)
+    p_demo.add_argument("--limit", type=int, default=None)
     p_demo.add_argument("--show", type=int, default=10)
     p_demo.set_defaults(func=cmd_demo)
 

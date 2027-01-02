@@ -34,5 +34,54 @@ jobs:
 
       - name: Security check with bandit
         run: |
-          bandit -r . -f json -o bandit-report.json -q || true
-          echo "Bandit scan completed"
+          # 排除测试目录与模拟数据生成器 (assert / random 属已知噪声),
+          # 跳过 pyproject.toml 中已写明理由的 S603 对应规则; 不再用 || true 吞掉失败。
+          # bandit 只要有任何发现就返回 1, 这里放行"仅发现低危"的 1,
+          # 由下面的脚本按严重度决定成败 (2+ 表示扫描本身出错, 直接失败)。
+          set +e
+          bandit -r . -x tests,scrapers/mock.py -s B311,B603,B404,B112 \
+            -f json -o bandit-report.json -q
+          code=$?
+          set -e
+          if [ "$code" -gt 1 ]; then exit "$code"; fi
+          python - <<'PY'
+          import json
+          with open('bandit-report.json', encoding='utf-8') as f:
+              report = json.load(f)
+          severe = [r for r in report.get('results', []) if r['issue_severity'] in ('HIGH', 'MEDIUM')]
+          if severe:
+              for r in severe:
+                  print(f"{r['filename']}:{r['line_number']} {r['test_id']} {r['issue_text']}")
+              raise SystemExit(f"bandit 发现 {len(severe)} 条中/高危问题")
+          print(f"bandit: {len(report.get('results', []))} 条低危提示, 无中/高危问题")
+          PY
+
+      - name: Upload bandit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bandit-report
+          path: bandit-report.json
+          if-no-files-found: ignore
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pytest-cov
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: Run tests with coverage
+        run: pytest -q --cov=. --cov-report=term-missing --cov-fail-under=55
